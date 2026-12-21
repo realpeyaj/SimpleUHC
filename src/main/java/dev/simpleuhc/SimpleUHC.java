@@ -16,6 +16,7 @@ import dev.simpleuhc.staff.StaffListener;
 import dev.simpleuhc.staff.StaffManager;
 import dev.simpleuhc.storage.SqliteStatsStore;
 import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.PlaceholderHook;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
@@ -39,6 +40,7 @@ public final class SimpleUHC extends JavaPlugin {
     private StaffManager staffManager;
     private MatchEngine matchEngine;
     private ScoreboardService scoreboardService;
+    private MatchHudService matchHudService;
     private SoundEffects soundEffects;
     private PlaceholderHook placeholderHook;
 
@@ -65,11 +67,12 @@ public final class SimpleUHC extends JavaPlugin {
         this.soundEffects = new SoundEffects(this);
         this.matchEngine = new MatchEngine(this, worldManager, teamManager, scenarioManager, combatLogger, statsStore);
         this.scoreboardService = new ScoreboardService(this, matchEngine, teamManager, scenarioManager, statsStore);
+        this.matchHudService = new MatchHudService(this, matchEngine, teamManager, scenarioManager, staffManager);
 
         var pm = Bukkit.getPluginManager();
         pm.registerEvents(new MatchListener(
             this, matchEngine, worldManager, teamManager, scenarioManager,
-            goldenHeadRecipe, staffManager, statsStore, scoreboardService
+            goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService
         ), this);
         pm.registerEvents(new ScenarioListener(this, matchEngine, scenarioManager, teamManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
@@ -85,6 +88,7 @@ public final class SimpleUHC extends JavaPlugin {
 
         matchEngine.startTicker();
         scoreboardService.reattachAll();
+        matchHudService.reattachAll();
         Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> worldManager.prewarmStandby(pluginConfig), 40L);
         getLogger().info("SimpleUHC enabled (Canvas/Folia region-threaded mode).");
     }
@@ -96,6 +100,9 @@ public final class SimpleUHC extends JavaPlugin {
         }
         if (scoreboardService != null) {
             scoreboardService.detachAll();
+        }
+        if (matchHudService != null) {
+            matchHudService.detachAll();
         }
         if (matchEngine != null) {
             matchEngine.shutdown();
@@ -117,6 +124,7 @@ public final class SimpleUHC extends JavaPlugin {
         this.messages.reload();
         this.goldenHeadRecipe.register(pluginConfig.rules().goldenHead(), messages);
         this.scoreboardService.reattachAll();
+        this.matchHudService.reattachAll();
     }
 
     public PluginConfig pluginConfig() {

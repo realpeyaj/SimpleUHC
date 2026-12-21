@@ -10,6 +10,7 @@ import dev.simpleuhc.scenario.Scenario;
 import dev.simpleuhc.scenario.ScenarioManager;
 import dev.simpleuhc.staff.StaffManager;
 import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.world.MatchWorldManager;
@@ -57,6 +58,7 @@ public final class MatchListener implements Listener {
     private final StaffManager staffManager;
     private final StatsStore statsStore;
     private final ScoreboardService scoreboardService;
+    private final MatchHudService matchHudService;
     private final Random random = new Random();
 
     public MatchListener(
@@ -68,7 +70,8 @@ public final class MatchListener implements Listener {
         GoldenHeadRecipe goldenHeadRecipe,
         StaffManager staffManager,
         StatsStore statsStore,
-        ScoreboardService scoreboardService
+        ScoreboardService scoreboardService,
+        MatchHudService matchHudService
     ) {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
@@ -79,6 +82,7 @@ public final class MatchListener implements Listener {
         this.staffManager = staffManager;
         this.statsStore = statsStore;
         this.scoreboardService = scoreboardService;
+        this.matchHudService = matchHudService;
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -88,6 +92,7 @@ public final class MatchListener implements Listener {
         staffManager.applyVanishToViewer(player);
         matchEngine.handleReconnect(player);
         scoreboardService.attach(player);
+        matchHudService.attach(player);
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -95,6 +100,7 @@ public final class MatchListener implements Listener {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
         scoreboardService.detach(id);
+        matchHudService.detach(id);
         staffManager.handleQuit(id);
         matchEngine.handleDisconnect(player);
         statsStore.evict(id);

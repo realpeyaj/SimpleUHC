@@ -839,6 +839,15 @@ public final class MatchEngine {
         return until != null && System.currentTimeMillis() < until;
     }
 
+    public long noCleanRemainingSeconds(UUID uuid) {
+        Long until = noCleanUntil.get(uuid);
+        if (until == null) {
+            return 0L;
+        }
+        long remainingMs = until - System.currentTimeMillis();
+        return remainingMs > 0L ? (long) Math.ceil(remainingMs / 1000.0) : 0L;
+    }
+
     public void stripNoClean(Player player) {
         if (noCleanUntil.remove(player.getUniqueId()) != null) {
             plugin.messages().send(player, "match.noclean-expired");

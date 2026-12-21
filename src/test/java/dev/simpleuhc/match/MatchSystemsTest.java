@@ -50,6 +50,16 @@ final class MatchSystemsTest {
     }
 
     @Test
+    void compassArrowPointsTowardOrigin() {
+        // Player at (0, -100) facing South (+Z, yaw 0): origin (0,0) is directly ahead -> ↑
+        assertEquals("↑", dev.simpleuhc.ui.MatchHudService.directionArrow(0.0, -100.0, 0.0f));
+        // Player at (0, 100) facing South (+Z, yaw 0): origin (0,0) is directly behind -> ↓
+        assertEquals("↓", dev.simpleuhc.ui.MatchHudService.directionArrow(0.0, 100.0, 0.0f));
+        // At origin -> •
+        assertEquals("•", dev.simpleuhc.ui.MatchHudService.directionArrow(0.2, -0.2, 45.0f));
+    }
+
+    @Test
     void combatLoggerExpiresDisconnectedPlayers() {
         CombatLogger logger = new CombatLogger();
         UUID a = UUID.randomUUID();

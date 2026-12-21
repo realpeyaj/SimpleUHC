@@ -75,6 +75,13 @@ public final class PlaceholderHook extends PlaceholderExpansion {
             case "deaths" -> String.valueOf(stats(player).deaths());
             case "kdr" -> String.format("%.2f", stats(player).kdr());
             case "streak" -> String.valueOf(stats(player).winStreak());
+            case "in_match" -> {
+                if (player == null) {
+                    yield "false";
+                }
+                var uuid = player.getUniqueId();
+                yield String.valueOf(matchEngine.isAlive(uuid) || matchEngine.isSpectator(uuid));
+            }
             case "team" -> player == null ? "None" : teamManager.teamOf(player.getUniqueId())
                 .map(TeamManager.UhcTeam::name).orElse("None");
             case "team_number" -> player == null ? "" : teamManager.badgeOf(player.getUniqueId())

@@ -23,6 +23,8 @@ public record PluginConfig(
     Staff staff,
     Elo elo,
     Nametags nametags,
+    Tablist tablist,
+    ActionBar actionBar,
     Scoreboard scoreboard,
     Sounds sounds,
     String storageFile
@@ -122,6 +124,25 @@ public record PluginConfig(
         boolean enabled,
         String format,
         boolean colorPlayerName
+    ) {}
+
+    public record Tablist(
+        boolean enabled,
+        boolean arenaOnly,
+        long updateIntervalTicks,
+        String header,
+        String footer,
+        String playerFormat
+    ) {}
+
+    public record ActionBar(
+        boolean enabled,
+        long updateIntervalTicks,
+        int dangerEdgeDistance,
+        String matchFormat,
+        String nocleanFormat,
+        String queuedFormat,
+        String spectatorFormat
     ) {}
 
     public record SoundNote(String soundKey, float volume, float pitch, long delayTicks) {
@@ -322,6 +343,25 @@ public record PluginConfig(
             cfg.getBoolean("nametags.color-player-name", false)
         );
 
+        var tablist = new Tablist(
+            cfg.getBoolean("tablist.enabled", true),
+            cfg.getBoolean("tablist.arena-only", true),
+            Math.max(5L, cfg.getLong("tablist.update-interval-ticks", 20L)),
+            cfg.getString("tablist.header", "\n<gold><bold>SIMPLE UHC</bold></gold> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"),
+            cfg.getString("tablist.footer", "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"),
+            cfg.getString("tablist.player-format", "{tag}<white>{name}</white>  <red>{hp}♥</red>")
+        );
+
+        var actionBar = new ActionBar(
+            cfg.getBoolean("actionbar.enabled", true),
+            Math.max(5L, cfg.getLong("actionbar.update-interval-ticks", 10L)),
+            Math.max(5, cfg.getInt("actionbar.danger-edge-distance", 30)),
+            cfg.getString("actionbar.match-format", "<gold>{arrow} 0,0</gold> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"),
+            cfg.getString("actionbar.noclean-format", "<yellow>⛨ NoClean</yellow> <white>{noclean}s</white>  <dark_gray>│</dark_gray>  <gold>{arrow} 0,0</gold> <white>{center_dist}m</white>"),
+            cfg.getString("actionbar.queued-format", "<gold>◆</gold> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>/uhc vote</white> <gray>for scenarios</gray>"),
+            cfg.getString("actionbar.spectator-format", "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>")
+        );
+
         var scoreboard = new Scoreboard(
             cfg.getBoolean("scoreboard.enabled", true),
             Math.max(5L, cfg.getLong("scoreboard.update-interval-ticks", 20L)),
@@ -347,7 +387,7 @@ public record PluginConfig(
         var sounds = new Sounds(cfg.getBoolean("sounds.enabled", true), Map.copyOf(soundMap));
 
         String storageFile = cfg.getString("storage.file", "simpleuhc.db");
-        return new PluginConfig(worlds, queue, match, border, rules, scenarios, lobby, staff, elo, nametags, scoreboard, sounds, storageFile);
+        return new PluginConfig(worlds, queue, match, border, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, storageFile);
     }
 
     public static String formatDuration(long totalSeconds) {

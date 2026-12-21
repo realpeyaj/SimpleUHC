@@ -104,6 +104,23 @@ nametags:
   format: "<{color}>⚑ #{number}</{color}> "
   color-player-name: false
 
+tablist:
+  enabled: true
+  arena-only: true
+  update-interval-ticks: 20
+  header: "\n<gold><bold>SIMPLE UHC</bold></gold> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
+  footer: "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"
+  player-format: "{tag}<white>{name}</white>  <red>{hp}♥</red>"
+
+actionbar:
+  enabled: true
+  update-interval-ticks: 10
+  danger-edge-distance: 30
+  match-format: "<gold>{arrow} 0,0</gold> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"
+  noclean-format: "<yellow>⛨ NoClean</yellow> <white>{noclean}s</white>  <dark_gray>│</dark_gray>  <gold>{arrow} 0,0</gold> <white>{center_dist}m</white>"
+  queued-format: "<gold>◆</gold> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>/uhc vote</white> <gray>for scenarios</gray>"
+  spectator-format: "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>"
+
 scoreboard:
   enabled: true
   update-interval-ticks: 20
@@ -134,12 +151,12 @@ sounds:
   queue-join: "block.note_block.pling:0.55:1.2, block.note_block.pling:0.65:1.6@2"
   queue-leave: "block.note_block.bass:0.45:0.95, block.note_block.bass:0.35:0.7@2"
   countdown: "block.note_block.hat:0.45:1.1, block.note_block.pling:0.5:1.2@0"
-  match-start: "block.beacon.activate:0.65:1.15, block.note_block.chime:0.7:1.25@2, block.note_block.chime:0.7:1.5@5"
-  pvp-enabled: "block.bell.use:0.65:1.3, entity.player.attack.crit:0.55:1.1@1"
-  border-shrink: "block.note_block.bell:0.6:0.8, block.note_block.bell:0.5:0.65@4"
+  match-start: "item.goat_horn.sound.2:0.8:1.0, block.note_block.chime:0.5:1.3@4"
+  pvp-enabled: "item.goat_horn.sound.5:0.8:1.0"
+  border-shrink: "item.goat_horn.sound.0:0.7:0.95"
   kill: "entity.experience_orb.pickup:0.75:1.4, entity.experience_orb.pickup:0.8:1.85@2"
   elimination: "block.note_block.bass:0.5:0.75, block.note_block.bass:0.45:0.55@3"
-  victory: "block.note_block.chime:0.7:1.0, block.note_block.chime:0.7:1.25@3, block.note_block.chime:0.75:1.5@6, ui.toast.challenge_complete:0.75:1.0@6"
+  victory: "item.goat_horn.sound.1:0.8:1.05, block.note_block.chime:0.65:1.5@4"
   vote: "ui.button.click:0.45:1.35"
   golden-head: "block.amethyst_block.chime:0.65:1.2, block.amethyst_block.chime:0.65:1.55@3"
 

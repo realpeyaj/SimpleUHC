@@ -57,7 +57,11 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 
 ## Placeholders (PlaceholderAPI)
 
-`%uhc_phase%` `%uhc_time%` `%uhc_alive%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
+`%uhc_phase%` `%uhc_time%` `%uhc_alive%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
+
+### Using Alongside TAB
+
+To keep TAB active in your lobby while letting SimpleUHC take over Tablist and Nametags inside UHC matches, add `disable-condition: "%uhc_in_match%=true"` to `header-footer`, `tablist-name-formatting`, and `scoreboard-teams` in `plugins/TAB/config.yml`.
 
 ## Configuration
 
