@@ -324,8 +324,9 @@ public final class MatchWorldManager {
 
         CompletableFuture<Void> done = new CompletableFuture<>();
         AtomicInteger completed = new AtomicInteger(0);
+        AtomicInteger inFlight = new AtomicInteger(0);
         AtomicInteger lastReportedBucket = new AtomicInteger(-1);
-        int batchSize = config.worlds().pregenChunksPerBatch();
+        int maxInFlight = Math.max(1, config.worlds().pregenChunksPerBatch());
         long interval = config.worlds().pregenBatchIntervalTicks();
         String worldName = world.getName();
 
@@ -334,7 +335,7 @@ public final class MatchWorldManager {
                 task.cancel();
                 return;
             }
-            if (Bukkit.getWorld(worldName) == null) {
+            if (!plugin.isEnabled() || Bukkit.getWorld(worldName) == null) {
                 task.cancel();
                 done.completeExceptionally(new IllegalStateException("World unloaded during pre-generation: " + worldName));
                 return;
@@ -343,9 +344,18 @@ public final class MatchWorldManager {
                 task.cancel();
                 return;
             }
-            for (int i = 0; i < batchSize && !queue.isEmpty(); i++) {
+            // Strict backpressure: never queue more chunks than maxInFlight at once
+            while (inFlight.get() < maxInFlight && !queue.isEmpty()) {
                 long[] coords = queue.poll();
-                world.getChunkAtAsync((int) coords[0], (int) coords[1], true).whenComplete((chunk, err) -> {
+                int cx = (int) coords[0];
+                int cz = (int) coords[1];
+                inFlight.incrementAndGet();
+                world.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
+                    inFlight.decrementAndGet();
+                    // Release chunk back to disk so pre-gen never pins thousands of chunks in RAM
+                    if (chunk != null && plugin.isEnabled() && Bukkit.getWorld(worldName) != null) {
+                        Bukkit.getRegionScheduler().run(plugin, world, cx, cz, t -> world.unloadChunkRequest(cx, cz));
+                    }
                     int now = completed.incrementAndGet();
                     int pct = (int) ((now * 100L) / total);
                     int bucket = pct / 25;
