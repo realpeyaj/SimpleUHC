@@ -1,5 +1,7 @@
 package dev.simpleuhc.match;
 
+import net.kyori.adventure.text.format.NamedTextColor;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -42,10 +44,28 @@ public final class TeamManager {
         }
     }
 
+    public record MatchBadge(int number, NamedTextColor color, String colorName) {}
+
+    private static final List<NamedTextColor> PALETTE = List.of(
+        NamedTextColor.GOLD,
+        NamedTextColor.AQUA,
+        NamedTextColor.GREEN,
+        NamedTextColor.LIGHT_PURPLE,
+        NamedTextColor.RED,
+        NamedTextColor.YELLOW,
+        NamedTextColor.BLUE,
+        NamedTextColor.DARK_AQUA,
+        NamedTextColor.DARK_GREEN,
+        NamedTextColor.DARK_PURPLE,
+        NamedTextColor.DARK_RED,
+        NamedTextColor.GRAY
+    );
+
     private final Map<String, UhcTeam> teamsByKey = new ConcurrentHashMap<>();
     private final Map<UUID, UhcTeam> playerTeams = new ConcurrentHashMap<>();
     private final Map<UUID, Set<String>> pendingInvites = new ConcurrentHashMap<>();
     private final Set<UUID> teamChatToggled = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, MatchBadge> matchBadges = new ConcurrentHashMap<>();
 
     public Optional<UhcTeam> teamOf(UUID playerId) {
         return Optional.ofNullable(playerTeams.get(playerId));
@@ -183,10 +203,34 @@ public final class TeamManager {
         return result;
     }
 
+    public void assignMatchBadges(List<List<UUID>> groups) {
+        matchBadges.clear();
+        for (int i = 0; i < groups.size(); i++) {
+            NamedTextColor color = PALETTE.get(i % PALETTE.size());
+            MatchBadge badge = new MatchBadge(i + 1, color, color.toString());
+            for (UUID member : groups.get(i)) {
+                matchBadges.put(member, badge);
+            }
+        }
+    }
+
+    public Optional<MatchBadge> badgeOf(UUID playerId) {
+        return Optional.ofNullable(matchBadges.get(playerId));
+    }
+
+    public Map<UUID, MatchBadge> allBadges() {
+        return Collections.unmodifiableMap(matchBadges);
+    }
+
+    public void clearMatchBadges() {
+        matchBadges.clear();
+    }
+
     public void clearAll() {
         teamsByKey.clear();
         playerTeams.clear();
         pendingInvites.clear();
         teamChatToggled.clear();
+        matchBadges.clear();
     }
 }

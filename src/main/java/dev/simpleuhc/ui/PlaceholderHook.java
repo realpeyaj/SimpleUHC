@@ -77,6 +77,15 @@ public final class PlaceholderHook extends PlaceholderExpansion {
             case "streak" -> String.valueOf(stats(player).winStreak());
             case "team" -> player == null ? "None" : teamManager.teamOf(player.getUniqueId())
                 .map(TeamManager.UhcTeam::name).orElse("None");
+            case "team_number" -> player == null ? "" : teamManager.badgeOf(player.getUniqueId())
+                .map(b -> String.valueOf(b.number())).orElse("");
+            case "team_color" -> player == null ? "white" : teamManager.badgeOf(player.getUniqueId())
+                .map(TeamManager.MatchBadge::colorName).orElse("white");
+            case "team_tag" -> player == null ? "" : teamManager.badgeOf(player.getUniqueId())
+                .map(b -> plugin.pluginConfig().nametags().format()
+                    .replace("{color}", b.colorName())
+                    .replace("{number}", String.valueOf(b.number())))
+                .orElse("");
             default -> null;
         };
     }

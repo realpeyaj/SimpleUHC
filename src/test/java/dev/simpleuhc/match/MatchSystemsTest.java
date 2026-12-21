@@ -28,6 +28,25 @@ final class MatchSystemsTest {
         List<List<UUID>> groups = teams.buildMatchGroups(List.of(a, b, c, d), 2);
         assertEquals(2, groups.size());
         assertTrue(teams.areTeammates(c, d));
+
+        teams.assignMatchBadges(groups);
+        var badgeA = teams.badgeOf(a).orElseThrow();
+        var badgeB = teams.badgeOf(b).orElseThrow();
+        var badgeC = teams.badgeOf(c).orElseThrow();
+        assertEquals(1, badgeA.number());
+        assertEquals(badgeA.number(), badgeB.number());
+        assertEquals(2, badgeC.number());
+    }
+
+    @Test
+    void soundSequenceParsesLayeredNotes() {
+        var notes = dev.simpleuhc.config.PluginConfig.SoundNote.parseSequence(
+            "block.note_block.chime:0.7:1.0, block.note_block.chime:0.75:1.5@4"
+        );
+        assertEquals(2, notes.size());
+        assertEquals(0L, notes.get(0).delayTicks());
+        assertEquals(4L, notes.get(1).delayTicks());
+        assertEquals(1.5f, notes.get(1).pitch());
     }
 
     @Test

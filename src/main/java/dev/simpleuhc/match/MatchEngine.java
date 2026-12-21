@@ -283,7 +283,8 @@ public final class MatchEngine {
         if (lobbyCountdown == 30 || lobbyCountdown == 15 || lobbyCountdown == 10 || (lobbyCountdown <= 5 && lobbyCountdown >= 1)) {
             broadcast("queue.countdown", Map.of("seconds", String.valueOf(lobbyCountdown)));
             if (lobbyCountdown <= 5) {
-                plugin.sounds().broadcast(SoundEffects.Cue.COUNTDOWN);
+                float pitchScale = 0.85f + ((6 - lobbyCountdown) * 0.12f);
+                plugin.sounds().broadcast(SoundEffects.Cue.COUNTDOWN, pitchScale);
             }
         }
         if (lobbyCountdown == 0) {
@@ -300,9 +301,13 @@ public final class MatchEngine {
         lobbyCountdown = -1;
         scenarioManager.finalizeVotes(cfg);
         displayedBorderDiameter = cfg.border().initialDiameter();
-        broadcast("match.preparing-world", Map.of());
 
-        worldManager.createAndPregen(cfg, pct -> {
+        boolean instant = worldManager.isStandbyReady();
+        if (!instant) {
+            broadcast("match.preparing-world", Map.of());
+        }
+
+        worldManager.acquireMatchWorlds(cfg, pct -> {
             if (pct == 50 || pct == 100) {
                 plugin.getLogger().info("Match world pre-generation: " + pct + "%");
             }
@@ -347,6 +352,7 @@ public final class MatchEngine {
         }
 
         List<List<UUID>> groups = teamManager.buildMatchGroups(readyPlayers, cfg.queue().teamSize());
+        teamManager.assignMatchBadges(groups);
         List<ScatterPlanner.Point2D> points = ScatterPlanner.generatePoints(
             groups.size(),
             cfg.border().initialDiameter(),
@@ -731,6 +737,7 @@ public final class MatchEngine {
                         phase = MatchPhase.LOBBY;
                         scenarioManager.resetToDefaults(plugin.pluginConfig());
                         displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+                        worldManager.prewarmStandby(plugin.pluginConfig());
                         evaluateCountdown();
                     })
                 );
@@ -739,6 +746,7 @@ public final class MatchEngine {
                     phase = MatchPhase.LOBBY;
                     scenarioManager.resetToDefaults(plugin.pluginConfig());
                     displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+                    worldManager.prewarmStandby(plugin.pluginConfig());
                     evaluateCountdown();
                 });
             }
@@ -757,6 +765,7 @@ public final class MatchEngine {
         participantNames.clear();
         noCleanUntil.clear();
         combatLogger.clear();
+        teamManager.clearMatchBadges();
         if (plugin.pluginConfig().queue().teamSize() > 1) {
             teamManager.clearAll();
         }

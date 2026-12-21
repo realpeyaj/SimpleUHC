@@ -1,10 +1,16 @@
 worlds:
   lobby-world: world
   match-world-prefix: uhc_match_
+  prewarm-standby: true
   pregen-radius-blocks: 750
-  pregen-chunks-per-batch: 8
+  pregen-chunks-per-batch: 6
   pregen-batch-interval-ticks: 2
   max-seed-attempts: 8
+  rejected-center-biomes:
+    - ocean
+    - river
+    - lagoon
+    - bayou
   nether:
     enabled: false
     evacuate-before-meetup: true
@@ -93,43 +99,49 @@ elo:
   win-bonus: 25
   min-elo: 100
 
+nametags:
+  enabled: true
+  format: "<{color}>⚑ #{number}</{color}> "
+  color-player-name: false
+
 scoreboard:
   enabled: true
   update-interval-ticks: 20
   hide-numbers: true
   title: "<gold><bold>SIMPLE UHC</bold></gold>"
   lobby-lines:
-    - "<dark_gray>───────────────</dark_gray>"
-    - "<gray>◆</gray> <white>Queue</white>   <gold>{queue}/{max}</gold>"
-    - "<gray>⏱</gray> <white>Status</white>  <yellow>{status}</yellow>"
-    - "<gray>⚑</gray> <white>Mode</white>    <aqua>{mode}</aqua>"
     - ""
-    - "<gray>★</gray> <white>ELO</white>     <green>{elo}</green>"
-    - "<gray>⚔</gray> <white>Wins</white>    <white>{wins}</white>"
-    - "<dark_gray>───────────────</dark_gray>"
+    - "<gold>◆</gold> <gray>Queue</gray> <white>{queue}/{max}</white>"
+    - "<yellow>⏱</yellow> <gray>Status</gray> <white>{status}</white>"
+    - "<aqua>⚑</aqua> <gray>Mode</gray> <white>{mode}</white>"
+    - ""
+    - "<green>★</green> <gray>ELO</gray> <green>{elo}</green>"
+    - "<gold>⚔</gold> <gray>Wins</gray> <white>{wins}</white>"
+    - ""
   match-lines:
-    - "<dark_gray>───────────────</dark_gray>"
-    - "<gray>⏱</gray> <white>{phase}</white>  <yellow>{time}</yellow>"
-    - "<gray>◆</gray> <white>Alive</white>   <green>{alive}</green>"
-    - "<gray>⚔</gray> <white>Kills</white>   <gold>{kills}</gold>"
-    - "<gray>⛨</gray> <white>Border</white>  <red>±{border_radius}</red>"
     - ""
-    - "<gray>★</gray> <white>ELO</white>     <aqua>{elo}</aqua>"
-    - "<dark_gray>───────────────</dark_gray>"
+    - "<yellow>⏱</yellow> <gray>{phase}</gray> <white>{time}</white>"
+    - "<green>◆</green> <gray>Alive</gray> <white>{alive}</white>"
+    - "<gold>⚔</gold> <gray>Kills</gray> <white>{kills}</white>"
+    - "<red>⛨</red> <gray>Border</gray> <white>±{border_radius}</white>"
+    - ""
+    - "<aqua>★</aqua> <gray>ELO</gray> <aqua>{elo}</aqua>"
+    - ""
 
 sounds:
   enabled: true
-  queue-join: "block.note_block.pling:0.6:1.4"
-  queue-leave: "block.note_block.bass:0.4:0.8"
-  countdown: "block.note_block.hat:0.5:1.2"
-  match-start: "block.beacon.activate:0.7:1.2"
-  pvp-enabled: "block.bell.use:0.7:1.3"
-  border-shrink: "block.note_block.bell:0.6:0.85"
-  kill: "entity.experience_orb.pickup:0.8:1.6"
-  elimination: "block.note_block.bass:0.5:0.65"
-  victory: "ui.toast.challenge_complete:0.8:1.0"
-  vote: "ui.button.click:0.5:1.3"
-  golden-head: "block.amethyst_block.chime:0.7:1.2"
+  # Single cue "sound:vol:pitch" or layered sequence "sound1:vol:pitch, sound2:vol:pitch@delayTicks"
+  queue-join: "block.note_block.pling:0.55:1.2, block.note_block.pling:0.65:1.6@2"
+  queue-leave: "block.note_block.bass:0.45:0.95, block.note_block.bass:0.35:0.7@2"
+  countdown: "block.note_block.hat:0.45:1.1, block.note_block.pling:0.5:1.2@0"
+  match-start: "block.beacon.activate:0.65:1.15, block.note_block.chime:0.7:1.25@2, block.note_block.chime:0.7:1.5@5"
+  pvp-enabled: "block.bell.use:0.65:1.3, entity.player.attack.crit:0.55:1.1@1"
+  border-shrink: "block.note_block.bell:0.6:0.8, block.note_block.bell:0.5:0.65@4"
+  kill: "entity.experience_orb.pickup:0.75:1.4, entity.experience_orb.pickup:0.8:1.85@2"
+  elimination: "block.note_block.bass:0.5:0.75, block.note_block.bass:0.45:0.55@3"
+  victory: "block.note_block.chime:0.7:1.0, block.note_block.chime:0.7:1.25@3, block.note_block.chime:0.75:1.5@6, ui.toast.challenge_complete:0.75:1.0@6"
+  vote: "ui.button.click:0.45:1.35"
+  golden-head: "block.amethyst_block.chime:0.65:1.2, block.amethyst_block.chime:0.65:1.55@3"
 
 storage:
   file: simpleuhc.db

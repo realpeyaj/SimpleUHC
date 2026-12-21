@@ -22,6 +22,7 @@ public record PluginConfig(
     Lobby lobby,
     Staff staff,
     Elo elo,
+    Nametags nametags,
     Scoreboard scoreboard,
     Sounds sounds,
     String storageFile
@@ -29,10 +30,12 @@ public record PluginConfig(
     public record Worlds(
         String lobbyWorld,
         String matchWorldPrefix,
+        boolean prewarmStandby,
         int pregenRadiusBlocks,
         int pregenChunksPerBatch,
         long pregenBatchIntervalTicks,
         int maxSeedAttempts,
+        List<String> rejectedCenterBiomes,
         boolean netherEnabled,
         boolean evacuateNetherBeforeMeetup
     ) {}
@@ -115,13 +118,39 @@ public record PluginConfig(
         int minElo
     ) {}
 
-    public record SoundSpec(String soundKey, float volume, float pitch) {
-        public static SoundSpec parse(String raw) {
+    public record Nametags(
+        boolean enabled,
+        String format,
+        boolean colorPlayerName
+    ) {}
+
+    public record SoundNote(String soundKey, float volume, float pitch, long delayTicks) {
+        public static List<SoundNote> parseSequence(String raw) {
             if (raw == null || raw.isBlank()) {
+                return List.of();
+            }
+            List<SoundNote> notes = new ArrayList<>();
+            for (String token : raw.split(",")) {
+                SoundNote note = parseSingle(token.trim());
+                if (note != null) {
+                    notes.add(note);
+                }
+            }
+            return List.copyOf(notes);
+        }
+
+        private static SoundNote parseSingle(String raw) {
+            if (raw.isBlank()) {
                 return null;
             }
-            String[] parts = raw.split(":");
-            // Supports both "block.bell.use:0.7:1.3" and "minecraft:block.bell.use:0.7:1.3"
+            long delay = 0L;
+            String specPart = raw;
+            int atIdx = raw.lastIndexOf('@');
+            if (atIdx >= 0) {
+                delay = Math.max(0L, parseLong(raw.substring(atIdx + 1), 0L));
+                specPart = raw.substring(0, atIdx).trim();
+            }
+            String[] parts = specPart.split(":");
             String key;
             float vol = 0.7f;
             float pitch = 1.0f;
@@ -134,7 +163,7 @@ public record PluginConfig(
                 if (parts.length >= 2) vol = parseFloat(parts[1], vol);
                 if (parts.length >= 3) pitch = parseFloat(parts[2], pitch);
             }
-            return new SoundSpec(key, Math.max(0.0f, vol), Math.max(0.1f, Math.min(2.0f, pitch)));
+            return new SoundNote(key, Math.max(0.0f, vol), Math.max(0.1f, Math.min(2.0f, pitch)), delay);
         }
 
         private static float parseFloat(String value, float fallback) {
@@ -144,11 +173,19 @@ public record PluginConfig(
                 return fallback;
             }
         }
+
+        private static long parseLong(String value, long fallback) {
+            try {
+                return Long.parseLong(value.trim());
+            } catch (NumberFormatException e) {
+                return fallback;
+            }
+        }
     }
 
     public record Sounds(
         boolean enabled,
-        Map<String, SoundSpec> cues
+        Map<String, List<SoundNote>> cues
     ) {}
 
     public record Scoreboard(
@@ -161,13 +198,22 @@ public record PluginConfig(
     ) {}
 
     public static PluginConfig load(FileConfiguration cfg) {
+        List<String> rejectedBiomes = cfg.getStringList("worlds.rejected-center-biomes").stream()
+            .map(s -> s.trim().toLowerCase(Locale.ROOT))
+            .filter(s -> !s.isEmpty())
+            .toList();
+        if (rejectedBiomes.isEmpty()) {
+            rejectedBiomes = List.of("ocean", "river");
+        }
         var worlds = new Worlds(
             cfg.getString("worlds.lobby-world", "world"),
             cfg.getString("worlds.match-world-prefix", "uhc_match_"),
+            cfg.getBoolean("worlds.prewarm-standby", true),
             Math.max(128, cfg.getInt("worlds.pregen-radius-blocks", 750)),
-            Math.max(1, cfg.getInt("worlds.pregen-chunks-per-batch", 8)),
+            Math.max(1, cfg.getInt("worlds.pregen-chunks-per-batch", 6)),
             Math.max(1L, cfg.getLong("worlds.pregen-batch-interval-ticks", 2L)),
             Math.max(1, cfg.getInt("worlds.max-seed-attempts", 8)),
+            rejectedBiomes,
             cfg.getBoolean("worlds.nether.enabled", false),
             cfg.getBoolean("worlds.nether.evacuate-before-meetup", true)
         );
@@ -270,6 +316,12 @@ public record PluginConfig(
             cfg.getInt("elo.min-elo", 100)
         );
 
+        var nametags = new Nametags(
+            cfg.getBoolean("nametags.enabled", true),
+            cfg.getString("nametags.format", "<{color}>⚑ #{number}</{color}> "),
+            cfg.getBoolean("nametags.color-player-name", false)
+        );
+
         var scoreboard = new Scoreboard(
             cfg.getBoolean("scoreboard.enabled", true),
             Math.max(5L, cfg.getLong("scoreboard.update-interval-ticks", 20L)),
@@ -279,23 +331,23 @@ public record PluginConfig(
             List.copyOf(cfg.getStringList("scoreboard.match-lines"))
         );
 
-        Map<String, SoundSpec> soundMap = new java.util.HashMap<>();
+        Map<String, List<SoundNote>> soundMap = new java.util.HashMap<>();
         ConfigurationSection soundsSec = cfg.getConfigurationSection("sounds");
         if (soundsSec != null) {
             for (String key : soundsSec.getKeys(false)) {
                 if ("enabled".equals(key)) {
                     continue;
                 }
-                SoundSpec spec = SoundSpec.parse(soundsSec.getString(key));
-                if (spec != null) {
-                    soundMap.put(key, spec);
+                List<SoundNote> notes = SoundNote.parseSequence(soundsSec.getString(key));
+                if (!notes.isEmpty()) {
+                    soundMap.put(key, notes);
                 }
             }
         }
         var sounds = new Sounds(cfg.getBoolean("sounds.enabled", true), Map.copyOf(soundMap));
 
         String storageFile = cfg.getString("storage.file", "simpleuhc.db");
-        return new PluginConfig(worlds, queue, match, border, rules, scenarios, lobby, staff, elo, scoreboard, sounds, storageFile);
+        return new PluginConfig(worlds, queue, match, border, rules, scenarios, lobby, staff, elo, nametags, scoreboard, sounds, storageFile);
     }
 
     public static String formatDuration(long totalSeconds) {

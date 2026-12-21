@@ -85,6 +85,7 @@ public final class SimpleUHC extends JavaPlugin {
 
         matchEngine.startTicker();
         scoreboardService.reattachAll();
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> worldManager.prewarmStandby(pluginConfig), 40L);
         getLogger().info("SimpleUHC enabled (Canvas/Folia region-threaded mode).");
     }
 
@@ -98,6 +99,9 @@ public final class SimpleUHC extends JavaPlugin {
         }
         if (matchEngine != null) {
             matchEngine.shutdown();
+        }
+        if (worldManager != null) {
+            worldManager.shutdownStandby();
         }
         if (goldenHeadRecipe != null) {
             goldenHeadRecipe.unregister();

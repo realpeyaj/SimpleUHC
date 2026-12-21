@@ -239,7 +239,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(msg.parse("<gold><bold>SimpleUHC Debug</bold></gold>"));
         sender.sendMessage(msg.parse("<gray>Phase:</gray> <white>" + matchEngine.phase() + "</white> <dark_gray>|</dark_gray> <gray>Timer:</gray> <yellow>" + PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()) + "</yellow>"));
         sender.sendMessage(msg.parse("<gray>Queue:</gray> <gold>" + matchEngine.queue().size() + "</gold> <dark_gray>|</dark_gray> <gray>Alive:</gray> <green>" + matchEngine.alive().size() + "</green> <dark_gray>|</dark_gray> <gray>Countdown:</gray> <white>" + matchEngine.lobbyCountdown() + "</white>"));
-        sender.sendMessage(msg.parse("<gray>World:</gray> <aqua>" + matchWorldName + "</aqua> <dark_gray>|</dark_gray> <gray>Border:</gray> <red>±" + Math.round(matchEngine.currentBorderRadius()) + "</red>"));
+        sender.sendMessage(msg.parse("<gray>World:</gray> <aqua>" + matchWorldName + "</aqua> <dark_gray>|</dark_gray> <gray>Standby:</gray> <green>" + plugin.worldManager().standbyStatus() + "</green> <dark_gray>|</dark_gray> <gray>Border:</gray> <red>±" + Math.round(matchEngine.currentBorderRadius()) + "</red>"));
         sender.sendMessage(msg.parse("<gray>Scenarios:</gray> <white>" + scenarioManager.formatActiveList() + "</white>"));
     }
 

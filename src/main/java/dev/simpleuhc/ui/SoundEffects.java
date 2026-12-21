@@ -8,10 +8,11 @@ import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
- * Plays minimalist, configurable sound cues strictly on each player's EntityScheduler.
+ * Plays minimalist, layered sound cues strictly on each player's EntityScheduler.
  */
 public final class SoundEffects {
 
@@ -46,45 +47,61 @@ public final class SoundEffects {
     }
 
     public void play(Player player, Cue cue) {
+        play(player, cue, 1.0f);
+    }
+
+    public void play(Player player, Cue cue, float pitchScale) {
         if (player == null || !player.isOnline()) {
             return;
         }
-        PluginConfig.Sounds cfg = plugin.pluginConfig().sounds();
-        if (!cfg.enabled()) {
+        List<PluginConfig.SoundNote> notes = notesFor(cue);
+        if (notes.isEmpty()) {
             return;
         }
-        PluginConfig.SoundSpec spec = cfg.cues().get(cue.key());
-        if (spec == null || spec.soundKey().isBlank()) {
-            return;
-        }
-        Sound sound = resolveSound(spec.soundKey());
-        if (sound == null) {
-            return;
-        }
-        player.getScheduler().run(plugin, task ->
-            player.playSound(player.getLocation(), sound, spec.volume(), spec.pitch()),
-            null
-        );
+        scheduleNotes(player, notes, pitchScale);
     }
 
     public void broadcast(Cue cue) {
-        PluginConfig.Sounds cfg = plugin.pluginConfig().sounds();
-        if (!cfg.enabled()) {
-            return;
-        }
-        PluginConfig.SoundSpec spec = cfg.cues().get(cue.key());
-        if (spec == null || spec.soundKey().isBlank()) {
-            return;
-        }
-        Sound sound = resolveSound(spec.soundKey());
-        if (sound == null) {
+        broadcast(cue, 1.0f);
+    }
+
+    public void broadcast(Cue cue, float pitchScale) {
+        List<PluginConfig.SoundNote> notes = notesFor(cue);
+        if (notes.isEmpty()) {
             return;
         }
         for (Player player : Bukkit.getOnlinePlayers()) {
-            player.getScheduler().run(plugin, task ->
-                player.playSound(player.getLocation(), sound, spec.volume(), spec.pitch()),
-                null
-            );
+            scheduleNotes(player, notes, pitchScale);
+        }
+    }
+
+    private List<PluginConfig.SoundNote> notesFor(Cue cue) {
+        PluginConfig.Sounds cfg = plugin.pluginConfig().sounds();
+        if (!cfg.enabled()) {
+            return List.of();
+        }
+        return cfg.cues().getOrDefault(cue.key(), List.of());
+    }
+
+    private void scheduleNotes(Player player, List<PluginConfig.SoundNote> notes, float pitchScale) {
+        for (PluginConfig.SoundNote note : notes) {
+            Sound sound = resolveSound(note.soundKey());
+            if (sound == null) {
+                continue;
+            }
+            float finalPitch = Math.max(0.5f, Math.min(2.0f, note.pitch() * pitchScale));
+            if (note.delayTicks() <= 0L) {
+                player.getScheduler().run(plugin, task ->
+                    player.playSound(player.getLocation(), sound, note.volume(), finalPitch),
+                    null
+                );
+            } else {
+                player.getScheduler().runDelayed(plugin, task ->
+                    player.playSound(player.getLocation(), sound, note.volume(), finalPitch),
+                    null,
+                    note.delayTicks()
+                );
+            }
         }
     }
 

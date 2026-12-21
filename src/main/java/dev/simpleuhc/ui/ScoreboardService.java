@@ -11,6 +11,7 @@ import dev.simpleuhc.storage.StatsStore;
 import io.papermc.paper.scoreboard.numbers.NumberFormat;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.scoreboard.Criteria;
@@ -19,6 +20,7 @@ import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.Score;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
+import org.bukkit.scoreboard.Team;
 
 import java.util.HashMap;
 import java.util.List;
@@ -190,6 +192,54 @@ public final class ScoreboardService {
                 score.setScore(count - i);
             } else {
                 board.resetScores(key);
+            }
+        }
+
+        if (cfg.nametags().enabled()) {
+            syncNametags(board, cfg.nametags(), inMatch);
+        }
+    }
+
+    private void syncNametags(Scoreboard board, PluginConfig.Nametags tagCfg, boolean inMatch) {
+        if (!inMatch) {
+            for (Team team : List.copyOf(board.getTeams())) {
+                if (team.getName().startsWith("uhc_b")) {
+                    team.unregister();
+                }
+            }
+            return;
+        }
+
+        Map<UUID, TeamManager.MatchBadge> badges = teamManager.allBadges();
+        Set<String> activeTeamKeys = new java.util.HashSet<>();
+
+        for (var entry : badges.entrySet()) {
+            Player target = Bukkit.getPlayer(entry.getKey());
+            if (target == null || !target.isOnline()) {
+                continue;
+            }
+            TeamManager.MatchBadge badge = entry.getValue();
+            String teamKey = String.format("uhc_b%03d", badge.number());
+            activeTeamKeys.add(teamKey);
+
+            Team team = board.getTeam(teamKey);
+            if (team == null) {
+                team = board.registerNewTeam(teamKey);
+            }
+            Component prefix = plugin.messages().parse(tagCfg.format(), Map.of(
+                "color", badge.colorName(),
+                "number", String.valueOf(badge.number())
+            ));
+            team.prefix(prefix);
+            team.color(tagCfg.colorPlayerName() ? badge.color() : NamedTextColor.WHITE);
+            if (!team.hasEntry(target.getName())) {
+                team.addEntry(target.getName());
+            }
+        }
+
+        for (Team team : List.copyOf(board.getTeams())) {
+            if (team.getName().startsWith("uhc_b") && !activeTeamKeys.contains(team.getName())) {
+                team.unregister();
             }
         }
     }

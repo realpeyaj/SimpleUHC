@@ -41,6 +41,8 @@ public final class MatchWorldManager {
     private final JavaPlugin plugin;
     private final AtomicInteger worldSequence = new AtomicInteger(1);
     private final Random random = new Random();
+    private final Object standbyLock = new Object();
+    private CompletableFuture<MatchWorlds> standbyFuture;
     private volatile Location customLobbySpawn;
 
     public MatchWorldManager(JavaPlugin plugin) {
@@ -128,6 +130,74 @@ public final class MatchWorldManager {
     }
 
     /**
+     * Pre-generates one standby match world in the background so match starts are instant.
+     */
+    public void prewarmStandby(PluginConfig config) {
+        if (!config.worlds().prewarmStandby()) {
+            return;
+        }
+        synchronized (standbyLock) {
+            if (standbyFuture != null && !standbyFuture.isCompletedExceptionally()) {
+                return;
+            }
+            plugin.getLogger().info("Pre-warming standby match world in background...");
+            standbyFuture = createAndPregen(config, pct -> {
+                if (pct == 100) {
+                    plugin.getLogger().info("Standby match world ready.");
+                }
+            });
+        }
+    }
+
+    /**
+     * Claims the pre-warmed standby world if available (or joins its in-progress pre-gen),
+     * falling back to on-demand creation if standby pre-warming is disabled.
+     */
+    public CompletableFuture<MatchWorlds> acquireMatchWorlds(PluginConfig config, IntConsumer onProgressPercent) {
+        synchronized (standbyLock) {
+            if (standbyFuture != null && !standbyFuture.isCompletedExceptionally()) {
+                CompletableFuture<MatchWorlds> claimed = standbyFuture;
+                standbyFuture = null;
+                return claimed;
+            }
+            standbyFuture = null;
+        }
+        return createAndPregen(config, onProgressPercent);
+    }
+
+    public boolean isStandbyReady() {
+        synchronized (standbyLock) {
+            return standbyFuture != null && standbyFuture.isDone() && !standbyFuture.isCompletedExceptionally();
+        }
+    }
+
+    public String standbyStatus() {
+        synchronized (standbyLock) {
+            if (standbyFuture == null) {
+                return "Idle";
+            }
+            if (standbyFuture.isCompletedExceptionally()) {
+                return "Failed";
+            }
+            return standbyFuture.isDone() ? "Ready" : "Warming";
+        }
+    }
+
+    public void shutdownStandby() {
+        CompletableFuture<MatchWorlds> active;
+        synchronized (standbyLock) {
+            active = standbyFuture;
+            standbyFuture = null;
+        }
+        if (active != null && active.isDone() && !active.isCompletedExceptionally()) {
+            MatchWorlds worlds = active.getNow(null);
+            if (worlds != null) {
+                unloadAndDelete(worlds);
+            }
+        }
+    }
+
+    /**
      * Creates an ephemeral match world (and optional nether) on the global region thread,
      * validates the 0,0 center biome, configures UHC gamerules/border, and pre-generates chunks asynchronously.
      */
@@ -167,7 +237,7 @@ public final class MatchWorldManager {
                 }
                 Bukkit.getRegionScheduler().run(plugin, overworld, 0, 0, regionTask -> {
                     Biome centerBiome = overworld.getBiome(0, overworld.getHighestBlockYAt(0, 0), 0);
-                    boolean badCenter = isOceanicBiome(centerBiome);
+                    boolean badCenter = isRejectedBiome(centerBiome, config.worlds().rejectedCenterBiomes());
 
                     if (badCenter && attempt < config.worlds().maxSeedAttempts()) {
                         plugin.getLogger().info("Rejected seed " + seed + " (center biome: " + centerBiome.key().asString() + "), retrying...");
@@ -293,7 +363,8 @@ public final class MatchWorldManager {
                 int y = world.getHighestBlockYAt(x, z);
                 Block surface = world.getBlockAt(x, y, z);
                 Material type = surface.getType();
-                if (type == Material.LAVA || type == Material.WATER || type == Material.MAGMA_BLOCK || type == Material.CACTUS) {
+                if (type == Material.LAVA || type == Material.WATER || type == Material.MAGMA_BLOCK
+                    || type == Material.CACTUS || type == Material.POWDER_SNOW) {
                     surface.setType(Material.STONE, false);
                 }
                 future.complete(new Location(world, x + 0.5, y + 1.0, z + 0.5));
@@ -364,8 +435,13 @@ public final class MatchWorldManager {
         }
     }
 
-    private boolean isOceanicBiome(Biome biome) {
+    private boolean isRejectedBiome(Biome biome, List<String> rejectedPatterns) {
         String key = biome.key().value().toLowerCase(Locale.ROOT);
-        return key.contains("ocean") || key.contains("river");
+        for (String pattern : rejectedPatterns) {
+            if (key.contains(pattern)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
