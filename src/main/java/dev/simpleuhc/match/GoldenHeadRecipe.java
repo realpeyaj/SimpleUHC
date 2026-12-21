@@ -1,5 +1,7 @@
 package dev.simpleuhc.match;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.simpleuhc.config.Messages;
 import dev.simpleuhc.config.PluginConfig;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -9,13 +11,19 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
-import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
+import java.util.List;
+import java.util.UUID;
+
 public final class GoldenHeadRecipe {
+
+    // Fixed profile UUID so every crafted Golden Head has identical metadata and stacks to 64
+    private static final UUID GOLDEN_HEAD_PROFILE_ID = UUID.fromString("9e7c6a10-4b88-4c4e-9c9a-5c9b0d1f3a77");
 
     private final JavaPlugin plugin;
     private final NamespacedKey recipeKey;
@@ -45,22 +53,33 @@ public final class GoldenHeadRecipe {
     }
 
     public ItemStack createGoldenHead(PluginConfig.GoldenHead cfg, Messages messages) {
-        ItemStack item = new ItemStack(Material.GOLDEN_APPLE);
-        ItemMeta meta = item.getItemMeta();
-        meta.displayName(messages.parse(cfg.name()).decoration(TextDecoration.ITALIC, false));
-        meta.getPersistentDataContainer().set(itemTagKey, PersistentDataType.BYTE, (byte) 1);
-        item.setItemMeta(meta);
+        ItemStack item = new ItemStack(Material.PLAYER_HEAD);
+        if (item.getItemMeta() instanceof SkullMeta meta) {
+            meta.displayName(messages.parse(cfg.name()).decoration(TextDecoration.ITALIC, false));
+            meta.lore(List.of(messages.parse("<gray>Right-click to consume</gray>").decoration(TextDecoration.ITALIC, false)));
+            if (cfg.texture() != null && !cfg.texture().isBlank()) {
+                PlayerProfile profile = Bukkit.createProfileExact(GOLDEN_HEAD_PROFILE_ID, "GoldenHead");
+                profile.setProperty(new ProfileProperty("textures", cfg.texture()));
+                meta.setPlayerProfile(profile);
+            }
+            meta.getPersistentDataContainer().set(itemTagKey, PersistentDataType.BYTE, (byte) 1);
+            item.setItemMeta(meta);
+        }
         return item;
     }
 
     public boolean isGoldenHead(ItemStack item) {
-        if (item == null || item.getType() != Material.GOLDEN_APPLE || !item.hasItemMeta()) {
+        if (item == null || item.getType() != Material.PLAYER_HEAD || !item.hasItemMeta()) {
             return false;
         }
         return item.getItemMeta().getPersistentDataContainer().has(itemTagKey, PersistentDataType.BYTE);
     }
 
     public void applyEffects(Player player, PluginConfig.GoldenHead cfg) {
+        int newFood = Math.min(20, player.getFoodLevel() + 4);
+        player.setFoodLevel(newFood);
+        player.setSaturation(Math.min(newFood, player.getSaturation() + 6.0f));
+
         if (cfg.regenerationSeconds() > 0) {
             player.addPotionEffect(new PotionEffect(
                 PotionEffectType.REGENERATION,

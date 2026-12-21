@@ -96,6 +96,7 @@ public record PluginConfig(
     public record GoldenHead(
         boolean enabled,
         String name,
+        String texture,
         int regenerationSeconds,
         int regenerationAmplifier,
         int absorptionSeconds,
@@ -346,6 +347,7 @@ public record PluginConfig(
         var goldenHead = new GoldenHead(
             cfg.getBoolean("rules.golden-head.enabled", true),
             cfg.getString("rules.golden-head.name", "<gold>Golden Head</gold>"),
+            cfg.getString("rules.golden-head.texture", "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvNGFkMDQ3NmU4NjcxNjk2YWYzYTg5NDlhZmEyYTgxNGI5YmRkZTY1ZWNjZDFhOGI1OTNhZWVmZjVhMDMxOGQifX19"),
             Math.max(0, cfg.getInt("rules.golden-head.regeneration-seconds", 9)),
             Math.max(0, cfg.getInt("rules.golden-head.regeneration-amplifier", 1)),
             Math.max(0, cfg.getInt("rules.golden-head.absorption-seconds", 120)),

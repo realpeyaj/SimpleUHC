@@ -45,18 +45,19 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.potion.PotionEffect;
@@ -370,12 +371,49 @@ public final class MatchListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
-    public void onConsume(PlayerItemConsumeEvent event) {
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onGoldenHeadUse(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        ItemStack item = event.getItem();
+        if (!goldenHeadRecipe.isGoldenHead(item)) {
+            return;
+        }
+        event.setCancelled(true);
         PluginConfig.GoldenHead headCfg = plugin.pluginConfig().rules().goldenHead();
-        if (headCfg.enabled() && goldenHeadRecipe.isGoldenHead(event.getItem())) {
-            goldenHeadRecipe.applyEffects(event.getPlayer(), headCfg);
-            plugin.sounds().play(event.getPlayer(), SoundEffects.Cue.GOLDEN_HEAD);
+        if (!headCfg.enabled()) {
+            return;
+        }
+        Player player = event.getPlayer();
+        if (player.getCooldown(Material.PLAYER_HEAD) > 0) {
+            return;
+        }
+        EquipmentSlot hand = event.getHand();
+        if (hand != EquipmentSlot.HAND && hand != EquipmentSlot.OFF_HAND) {
+            return;
+        }
+        if (item.getAmount() > 1) {
+            item.setAmount(item.getAmount() - 1);
+        } else {
+            player.getInventory().setItem(hand, null);
+        }
+        player.setCooldown(Material.PLAYER_HEAD, 20);
+        goldenHeadRecipe.applyEffects(player, headCfg);
+        plugin.sounds().play(player, SoundEffects.Cue.GOLDEN_HEAD);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onPreventRecraftGoldenHead(PrepareItemCraftEvent event) {
+        if (!goldenHeadRecipe.isGoldenHead(event.getInventory().getResult())) {
+            return;
+        }
+        for (ItemStack slot : event.getInventory().getMatrix()) {
+            if (goldenHeadRecipe.isGoldenHead(slot)) {
+                event.getInventory().setResult(null);
+                return;
+            }
         }
     }
 
@@ -438,6 +476,10 @@ public final class MatchListener implements Listener {
         Player player = event.getPlayer();
         Block block = event.getBlock();
         PluginConfig cfg = plugin.pluginConfig();
+        if (goldenHeadRecipe.isGoldenHead(event.getItemInHand())) {
+            event.setCancelled(true);
+            return;
+        }
         if (isProtectedLobbyAction(player, block.getWorld(), cfg)
             || (matchEngine.phase() == MatchPhase.SCATTERING && matchEngine.isAlive(player.getUniqueId()))) {
             event.setCancelled(true);
