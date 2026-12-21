@@ -34,14 +34,26 @@ public final class Messages {
             if (stream != null) {
                 var defaults = YamlConfiguration.loadConfiguration(new InputStreamReader(stream, StandardCharsets.UTF_8));
                 config.setDefaults(defaults);
+                boolean missingAny = false;
+                for (String key : defaults.getKeys(true)) {
+                    if (!defaults.isConfigurationSection(key) && !config.isSet(key)) {
+                        config.set(key, defaults.get(key));
+                        missingAny = true;
+                    }
+                }
+                if (missingAny) {
+                    config.save(file);
+                }
             }
         } catch (Exception ignored) {
         }
-        prefix = config.getString("prefix", "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> ");
+        String loadedPrefix = config.getString("prefix");
+        prefix = loadedPrefix != null ? loadedPrefix : "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> ";
     }
 
     public String raw(String path) {
-        return config.getString(path, "<red>Missing message: " + path + "</red>");
+        String value = config.getString(path);
+        return value != null ? value : "<red>Missing message: " + path + "</red>";
     }
 
     public Component parse(String template, Map<String, String> placeholders) {
