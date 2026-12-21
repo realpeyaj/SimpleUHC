@@ -104,7 +104,8 @@ public record PluginConfig(
 
     public record Lobby(
         boolean protectWorld,
-        boolean resetPlayerOnJoin
+        boolean resetPlayerOnJoin,
+        boolean isolateMatchChat
     ) {}
 
     public record Staff(
@@ -314,7 +315,8 @@ public record PluginConfig(
 
         var lobby = new Lobby(
             cfg.getBoolean("lobby.protect-world", true),
-            cfg.getBoolean("lobby.reset-player-on-join", true)
+            cfg.getBoolean("lobby.reset-player-on-join", true),
+            cfg.getBoolean("chat.isolate-match-chat", true)
         );
 
         Set<Material> ores = EnumSet.noneOf(Material.class);

@@ -82,6 +82,9 @@ lobby:
   protect-world: true
   reset-player-on-join: true
 
+chat:
+  isolate-match-chat: true
+
 staff:
   ore-alerts:
     enabled: true

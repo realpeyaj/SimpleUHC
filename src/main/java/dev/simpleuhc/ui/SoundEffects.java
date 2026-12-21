@@ -8,10 +8,12 @@ import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -65,17 +67,20 @@ public final class SoundEffects {
         scheduleNotes(player, notes, pitchScale);
     }
 
-    public void broadcast(Cue cue) {
-        broadcast(cue, 1.0f);
+    public void playTo(Collection<UUID> recipients, Cue cue) {
+        playTo(recipients, cue, 1.0f);
     }
 
-    public void broadcast(Cue cue, float pitchScale) {
+    public void playTo(Collection<UUID> recipients, Cue cue, float pitchScale) {
         List<PluginConfig.SoundNote> notes = notesFor(cue);
-        if (notes.isEmpty()) {
+        if (notes.isEmpty() || recipients.isEmpty()) {
             return;
         }
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            scheduleNotes(player, notes, pitchScale);
+        for (UUID id : recipients) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline()) {
+                scheduleNotes(player, notes, pitchScale);
+            }
         }
     }
 

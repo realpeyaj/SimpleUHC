@@ -258,24 +258,35 @@ public final class MatchListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
         Player sender = event.getPlayer();
-        if (!teamManager.isTeamChatEnabled(sender.getUniqueId())) {
-            return;
-        }
-        Optional<TeamManager.UhcTeam> teamOpt = teamManager.teamOf(sender.getUniqueId());
-        if (teamOpt.isEmpty()) {
-            return;
-        }
-        event.setCancelled(true);
-        String plain = PlainTextComponentSerializer.plainText().serialize(event.message());
-        var formatted = plugin.messages().parse(plugin.messages().raw("team.chat-format"), Map.of(
-            "player", sender.getName(),
-            "message", plain
-        ));
-        for (UUID memberId : teamOpt.get().members()) {
-            Player member = Bukkit.getPlayer(memberId);
-            if (member != null && member.isOnline()) {
-                member.sendMessage(formatted);
+        UUID senderId = sender.getUniqueId();
+        if (teamManager.isTeamChatEnabled(senderId)) {
+            Optional<TeamManager.UhcTeam> teamOpt = teamManager.teamOf(senderId);
+            if (teamOpt.isPresent()) {
+                event.setCancelled(true);
+                String plain = PlainTextComponentSerializer.plainText().serialize(event.message());
+                var formatted = plugin.messages().parse(plugin.messages().raw("team.chat-format"), Map.of(
+                    "player", sender.getName(),
+                    "message", plain
+                ));
+                for (UUID memberId : teamOpt.get().members()) {
+                    Player member = Bukkit.getPlayer(memberId);
+                    if (member != null && member.isOnline()) {
+                        member.sendMessage(formatted);
+                    }
+                }
+                return;
             }
+        }
+
+        if (plugin.pluginConfig().lobby().isolateMatchChat()) {
+            boolean senderInMatch = matchEngine.isParticipantOrSpectator(senderId);
+            event.viewers().removeIf(viewer -> {
+                if (!(viewer instanceof Player recipient)) {
+                    return false;
+                }
+                boolean recipientInMatch = matchEngine.isParticipantOrSpectator(recipient.getUniqueId());
+                return senderInMatch != recipientInMatch;
+            });
         }
     }
 

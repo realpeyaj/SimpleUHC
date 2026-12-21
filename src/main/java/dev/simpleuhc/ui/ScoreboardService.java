@@ -196,7 +196,7 @@ public final class ScoreboardService {
             state.lastTitle = sbCfg.title();
         }
 
-        boolean inMatch = matchEngine.phase().isActiveMatch() || matchEngine.phase() == MatchPhase.ENDED;
+        boolean inMatch = matchEngine.isParticipantOrSpectator(player.getUniqueId());
         List<String> templates = inMatch ? sbCfg.matchLines() : sbCfg.lobbyLines();
         Map<String, String> placeholders = buildPlaceholders(player, cfg);
 

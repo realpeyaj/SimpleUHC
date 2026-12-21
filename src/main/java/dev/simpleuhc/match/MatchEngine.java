@@ -120,6 +120,10 @@ public final class MatchEngine {
         return spectators.contains(uuid);
     }
 
+    public boolean isParticipantOrSpectator(UUID uuid) {
+        return alive.contains(uuid) || spectators.contains(uuid);
+    }
+
     public boolean isMatchWorld(World world) {
         MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
         if (world == null || worlds == null) {
@@ -220,7 +224,11 @@ public final class MatchEngine {
         if (phase == MatchPhase.LOBBY) {
             return false;
         }
-        broadcast("match.stopped", Map.of());
+        if (phase == MatchPhase.PREPARING) {
+            broadcastQueue("match.stopped", Map.of());
+        } else {
+            broadcastMatch("match.stopped", Map.of());
+        }
         endMatchCleanupNow();
         return true;
     }
@@ -233,7 +241,7 @@ public final class MatchEngine {
         if (queue.size() < cfg.queue().minPlayers()) {
             if (lobbyCountdown >= 0) {
                 lobbyCountdown = -1;
-                broadcast("queue.countdown-cancelled", Map.of());
+                broadcastQueue("queue.countdown-cancelled", Map.of());
             }
             return;
         }
@@ -281,10 +289,10 @@ public final class MatchEngine {
             return;
         }
         if (lobbyCountdown == 30 || lobbyCountdown == 15 || lobbyCountdown == 10 || (lobbyCountdown <= 5 && lobbyCountdown >= 1)) {
-            broadcast("queue.countdown", Map.of("seconds", String.valueOf(lobbyCountdown)));
+            broadcastQueue("queue.countdown", Map.of("seconds", String.valueOf(lobbyCountdown)));
             if (lobbyCountdown <= 5) {
                 float pitchScale = 0.85f + ((6 - lobbyCountdown) * 0.12f);
-                plugin.sounds().broadcast(SoundEffects.Cue.COUNTDOWN, pitchScale);
+                plugin.sounds().playTo(queue, SoundEffects.Cue.COUNTDOWN, pitchScale);
             }
         }
         if (lobbyCountdown == 0) {
@@ -304,7 +312,7 @@ public final class MatchEngine {
 
         boolean instant = worldManager.isStandbyReady();
         if (!instant) {
-            broadcast("match.preparing-world", Map.of());
+            broadcastQueue("match.preparing-world", Map.of());
         }
 
         worldManager.acquireMatchWorlds(cfg, pct -> {
@@ -326,7 +334,7 @@ public final class MatchEngine {
                     return;
                 }
                 this.matchWorlds = worlds;
-                broadcast("match.world-ready", Map.of());
+                broadcastQueue("match.world-ready", Map.of());
                 beginScatter(worlds.overworld());
             });
         });
@@ -422,8 +430,8 @@ public final class MatchEngine {
     private void enterGracePhase(PluginConfig cfg) {
         phase = MatchPhase.GRACE;
         phaseRemainingSeconds = cfg.match().graceSeconds();
-        broadcast("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
-        plugin.sounds().broadcast(SoundEffects.Cue.MATCH_START);
+        broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
+        plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
         checkWinCondition();
     }
 
@@ -431,8 +439,8 @@ public final class MatchEngine {
         if (phaseRemainingSeconds <= 0) {
             phase = MatchPhase.PVP;
             phaseRemainingSeconds = cfg.match().pvpSeconds();
-            broadcast("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
-            plugin.sounds().broadcast(SoundEffects.Cue.PVP_ENABLED);
+            broadcastMatch("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.PVP_ENABLED);
             return;
         }
         phaseRemainingSeconds--;
@@ -482,11 +490,11 @@ public final class MatchEngine {
         // Native smooth interpolation across clients (ticks)
         border.changeSize(targetDiameter, stage.durationSeconds() * 20L);
 
-        broadcast("match.border-shrinking", Map.of(
+        broadcastMatch("match.border-shrinking", Map.of(
             "radius", String.valueOf((int) Math.round(targetDiameter / 2.0)),
             "duration", PluginConfig.formatDuration(stage.durationSeconds())
         ));
-        plugin.sounds().broadcast(SoundEffects.Cue.BORDER_SHRINK);
+        plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.BORDER_SHRINK);
     }
 
     private void tickMeetup(PluginConfig cfg) {
@@ -504,7 +512,7 @@ public final class MatchEngine {
             if (current.pauseSeconds() > 0 && borderStageIndex + 1 < stages.size()) {
                 borderPaused = true;
                 phaseRemainingSeconds = current.pauseSeconds();
-                broadcast("match.border-paused", Map.of(
+                broadcastMatch("match.border-paused", Map.of(
                     "radius", String.valueOf((int) Math.round(current.targetDiameter() / 2.0)),
                     "duration", PluginConfig.formatDuration(current.pauseSeconds())
                 ));
@@ -536,7 +544,7 @@ public final class MatchEngine {
                     return;
                 }
                 if (evacuated.compareAndSet(false, true)) {
-                    broadcast("match.nether-evacuated", Map.of());
+                    broadcastMatch("match.nether-evacuated", Map.of());
                 }
                 ScatterPlanner.Point2D point = ScatterPlanner.generatePoints(1, safeDiameter, 20, 16, random).getFirst();
                 worldManager.resolveSafeSurface(overworld, point.x(), point.z())
@@ -564,7 +572,7 @@ public final class MatchEngine {
             }
             plugin.sounds().play(killer, SoundEffects.Cue.KILL);
             plugin.sounds().play(victim, SoundEffects.Cue.ELIMINATION);
-            broadcast("match.eliminated-by", Map.of(
+            broadcastMatch("match.eliminated-by", Map.of(
                 "victim", victim.getName(),
                 "killer", killer.getName(),
                 "alive", String.valueOf(alive.size())
@@ -575,7 +583,7 @@ public final class MatchEngine {
             statsStore.update(victimStats.withDeath(newElo));
             statsStore.flush(victimId);
             plugin.sounds().play(victim, SoundEffects.Cue.ELIMINATION);
-            broadcast("match.eliminated", Map.of(
+            broadcastMatch("match.eliminated", Map.of(
                 "victim", victim.getName(),
                 "alive", String.valueOf(alive.size())
             ));
@@ -601,7 +609,7 @@ public final class MatchEngine {
             return;
         }
         combatLogger.markDisconnected(id, player.getName(), grace);
-        broadcast("match.disconnect-grace", Map.of(
+        broadcastMatch("match.disconnect-grace", Map.of(
             "player", player.getName(),
             "seconds", String.valueOf(grace)
         ));
@@ -610,7 +618,7 @@ public final class MatchEngine {
     public void handleReconnect(Player player) {
         UUID id = player.getUniqueId();
         if (combatLogger.markReconnected(id) && alive.contains(id) && phase.isActiveMatch()) {
-            broadcast("match.reconnected", Map.of("player", player.getName()));
+            broadcastMatch("match.reconnected", Map.of("player", player.getName()));
             return;
         }
         if (phase == MatchPhase.LOBBY || !alive.contains(id)) {
@@ -627,7 +635,7 @@ public final class MatchEngine {
         int newElo = Math.max(cfg.elo().minElo(), stats.elo() - (cfg.elo().kFactor() / 2));
         statsStore.update(stats.withDeath(newElo));
         statsStore.flush(uuid);
-        broadcast("match.eliminated", Map.of(
+        broadcastMatch("match.eliminated", Map.of(
             "victim", name,
             "alive", String.valueOf(alive.size())
         ));
@@ -652,7 +660,7 @@ public final class MatchEngine {
         }
         PluginConfig cfg = plugin.pluginConfig();
         if (alive.isEmpty()) {
-            broadcast("match.draw", Map.of());
+            broadcastMatch("match.draw", Map.of());
             enterEndedPhase(cfg);
             return;
         }
@@ -662,11 +670,11 @@ public final class MatchEngine {
                 UUID winnerId = alive.iterator().next();
                 String winnerName = participantNames.getOrDefault(winnerId, "Winner");
                 awardWin(winnerId, winnerName, cfg);
-                broadcast("match.winner-solo", Map.of(
+                broadcastMatch("match.winner-solo", Map.of(
                     "winner", winnerName,
                     "kills", String.valueOf(killsOf(winnerId))
                 ));
-                plugin.sounds().broadcast(SoundEffects.Cue.VICTORY);
+                plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
                 enterEndedPhase(cfg);
             }
             return;
@@ -681,8 +689,8 @@ public final class MatchEngine {
             for (UUID id : alive) {
                 awardWin(id, participantNames.getOrDefault(id, "Winner"), cfg);
             }
-            broadcast("match.winner-team", Map.of("team", teamName));
-            plugin.sounds().broadcast(SoundEffects.Cue.VICTORY);
+            broadcastMatch("match.winner-team", Map.of("team", teamName));
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
             enterEndedPhase(cfg);
         }
     }
@@ -854,10 +862,28 @@ public final class MatchEngine {
         }
     }
 
-    public void broadcast(String messageKey, Map<String, String> placeholders) {
+    public Set<UUID> matchAudience() {
+        Set<UUID> recipients = new HashSet<>(alive.size() + spectators.size());
+        recipients.addAll(alive);
+        recipients.addAll(spectators);
+        return recipients;
+    }
+
+    public void broadcastQueue(String messageKey, Map<String, String> placeholders) {
+        sendToAudience(queue, messageKey, placeholders);
+    }
+
+    public void broadcastMatch(String messageKey, Map<String, String> placeholders) {
+        sendToAudience(matchAudience(), messageKey, placeholders);
+    }
+
+    private void sendToAudience(Set<UUID> recipients, String messageKey, Map<String, String> placeholders) {
         var component = plugin.messages().prefixed(messageKey, placeholders);
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            player.sendMessage(component);
+        for (UUID id : recipients) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline()) {
+                player.sendMessage(component);
+            }
         }
         Bukkit.getConsoleSender().sendMessage(component);
     }
