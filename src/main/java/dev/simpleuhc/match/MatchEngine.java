@@ -608,7 +608,7 @@ public final class MatchEngine {
             return;
         }
         if (phase == MatchPhase.LOBBY || !alive.contains(id)) {
-            sendToLobby(player);
+            player.getScheduler().runDelayed(plugin, task -> sendToLobby(player), null, 1L);
         }
     }
 

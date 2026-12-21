@@ -7,6 +7,7 @@ import org.bukkit.Difficulty;
 import org.bukkit.GameRules;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldCreator;
@@ -47,9 +48,17 @@ public final class MatchWorldManager {
     }
 
     public World getLobbyWorld(PluginConfig config) {
-        World lobby = Bukkit.getWorld(config.worlds().lobbyWorld());
+        String configured = config.worlds().lobbyWorld();
+        World lobby = Bukkit.getWorld(configured);
         if (lobby != null) {
             return lobby;
+        }
+        NamespacedKey key = NamespacedKey.fromString(configured);
+        if (key != null) {
+            lobby = Bukkit.getWorld(key);
+            if (lobby != null) {
+                return lobby;
+            }
         }
         List<World> loaded = Bukkit.getWorlds();
         return loaded.isEmpty() ? null : loaded.getFirst();
