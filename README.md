@@ -31,7 +31,7 @@ Designed for public competitive servers that run back-to-back matches without re
 ./gradlew build
 ```
 
-Shaded plugin JAR: `build/libs/SimpleUHC-1.0.0.jar`
+Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 
 ```bash
 ./gradlew test
