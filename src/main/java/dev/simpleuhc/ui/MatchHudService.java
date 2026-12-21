@@ -283,13 +283,13 @@ public final class MatchHudService {
     }
 
     private void clampSpectatorToBorder(Player spectator) {
-        double limit = matchEngine.currentBorderRadius() + 16.0;
+        double limit = Math.max(8.0, matchEngine.currentBorderRadius() - 4.0);
         Location loc = spectator.getLocation();
         if (Math.abs(loc.getX()) <= limit && Math.abs(loc.getZ()) <= limit) {
             return;
         }
-        double clampedX = Math.max(-limit + 4.0, Math.min(limit - 4.0, loc.getX()));
-        double clampedZ = Math.max(-limit + 4.0, Math.min(limit - 4.0, loc.getZ()));
+        double clampedX = Math.max(-limit + 2.0, Math.min(limit - 2.0, loc.getX()));
+        double clampedZ = Math.max(-limit + 2.0, Math.min(limit - 2.0, loc.getZ()));
         Location inside = new Location(loc.getWorld(), clampedX, Math.max(loc.getY(), 70.0), clampedZ, loc.getYaw(), loc.getPitch());
         spectator.teleportAsync(inside);
     }

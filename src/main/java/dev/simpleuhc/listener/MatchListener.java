@@ -154,6 +154,23 @@ public final class MatchListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBorderEscapeTeleport(PlayerTeleportEvent event) {
+        Location to = event.getTo();
+        if (to == null || to.getWorld() == null || !matchEngine.isMatchWorld(to.getWorld())) {
+            return;
+        }
+        PlayerTeleportEvent.TeleportCause cause = event.getCause();
+        if (cause != PlayerTeleportEvent.TeleportCause.ENDER_PEARL
+            && cause != PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT
+            && cause != PlayerTeleportEvent.TeleportCause.SPECTATE) {
+            return;
+        }
+        if (!to.getWorld().getWorldBorder().isInside(to)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPortal(PlayerPortalEvent event) {
         World fromWorld = event.getFrom().getWorld();
         if (!matchEngine.isMatchWorld(fromWorld)) {

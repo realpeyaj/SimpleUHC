@@ -1,6 +1,7 @@
 package dev.simpleuhc.world;
 
 import dev.simpleuhc.config.PluginConfig;
+import io.canvasmc.canvas.WorldUnloadResult;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
@@ -374,16 +375,19 @@ public final class MatchWorldManager {
     }
 
     /**
-     * Unloads a world without saving using Canvas's async unload API, then deletes its folder off-thread.
+     * Unloads a world without saving using Canvas's async unload API (with retries if players
+     * are still detaching), then deletes its folder off-thread.
      */
     public CompletableFuture<Boolean> unloadAndDelete(World world) {
         if (world == null) {
             return CompletableFuture.completedFuture(true);
         }
         CompletableFuture<Boolean> future = new CompletableFuture<>();
-        Path folder = world.getWorldFolder().toPath();
-        String name = world.getName();
+        attemptUnload(world, world.getName(), world.getWorldFolder().toPath(), 1, future);
+        return future;
+    }
 
+    private void attemptUnload(World world, String name, Path folder, int attempt, CompletableFuture<Boolean> future) {
         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
             if (Bukkit.getWorld(name) == null) {
                 deleteAsync(folder, future);
@@ -392,13 +396,22 @@ public final class MatchWorldManager {
             Bukkit.getServer().unloadWorldAsync(world, false, result -> {
                 if (result.isSuccess()) {
                     deleteAsync(folder, future);
-                } else {
-                    plugin.getLogger().warning("unloadWorldAsync failed for " + name + ": " + result);
-                    future.complete(false);
+                    return;
                 }
+                boolean retryable = result == WorldUnloadResult.FAIL_PLAYERS_PRESENT
+                    || result == WorldUnloadResult.FAIL_PLAYERS_JOINING;
+                if (retryable && attempt < 4) {
+                    Bukkit.getGlobalRegionScheduler().runDelayed(
+                        plugin,
+                        retryTask -> attemptUnload(world, name, folder, attempt + 1, future),
+                        20L
+                    );
+                    return;
+                }
+                plugin.getLogger().warning("unloadWorldAsync failed for " + name + " after " + attempt + " attempt(s): " + result);
+                future.complete(false);
             });
         });
-        return future;
     }
 
     public CompletableFuture<Void> unloadAndDelete(MatchWorlds worlds) {
