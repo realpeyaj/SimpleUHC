@@ -16,6 +16,7 @@ import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
+import org.bukkit.entity.SpawnCategory;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
@@ -56,6 +57,7 @@ public final class MatchWorldManager {
     private final Object standbyLock = new Object();
     private GenerationHandle standbyHandle;
     private volatile Location customLobbySpawn;
+    private volatile java.util.UUID cachedLobbyWorldUid;
 
     public MatchWorldManager(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -65,17 +67,23 @@ public final class MatchWorldManager {
         String configured = config.worlds().lobbyWorld();
         World lobby = Bukkit.getWorld(configured);
         if (lobby != null) {
+            cachedLobbyWorldUid = lobby.getUID();
             return lobby;
         }
         NamespacedKey key = NamespacedKey.fromString(configured);
         if (key != null) {
             lobby = Bukkit.getWorld(key);
             if (lobby != null) {
+                cachedLobbyWorldUid = lobby.getUID();
                 return lobby;
             }
         }
         List<World> loaded = Bukkit.getWorlds();
-        return loaded.isEmpty() ? null : loaded.getFirst();
+        if (!loaded.isEmpty()) {
+            cachedLobbyWorldUid = loaded.getFirst().getUID();
+            return loaded.getFirst();
+        }
+        return null;
     }
 
     public Location getLobbySpawn(PluginConfig config) {
@@ -105,6 +113,7 @@ public final class MatchWorldManager {
 
     public void setLobbySpawn(Location location) {
         this.customLobbySpawn = location.clone();
+        this.cachedLobbyWorldUid = location.getWorld().getUID();
         var cfg = plugin.getConfig();
         cfg.set("worlds.lobby-world", location.getWorld().getName());
         cfg.set("worlds.lobby-spawn.world", location.getWorld().getName());
@@ -116,9 +125,18 @@ public final class MatchWorldManager {
         plugin.saveConfig();
     }
 
+    public void invalidateLobbyCache() {
+        this.cachedLobbyWorldUid = null;
+        this.customLobbySpawn = null;
+    }
+
     public boolean isLobbyWorld(World world, PluginConfig config) {
         if (world == null) {
             return false;
+        }
+        java.util.UUID cached = this.cachedLobbyWorldUid;
+        if (cached != null) {
+            return world.getUID().equals(cached);
         }
         World lobby = getLobbyWorld(config);
         return lobby != null && world.getUID().equals(lobby.getUID());
@@ -410,6 +428,24 @@ public final class MatchWorldManager {
         world.setGameRule(GameRules.SPAWN_WANDERING_TRADERS, false);
         world.setGameRule(GameRules.SPAWN_PHANTOMS, false);
         world.setGameRule(GameRules.SPECTATORS_GENERATE_CHUNKS, false);
+
+        // Trim non-essential mob caps & simulation distance on ephemeral match worlds to keep MSPT low
+        world.setSpawnLimit(SpawnCategory.MONSTER, 40);
+        world.setSpawnLimit(SpawnCategory.ANIMAL, 10);
+        world.setSpawnLimit(SpawnCategory.WATER_AMBIENT, 4);
+        world.setSpawnLimit(SpawnCategory.WATER_ANIMAL, 3);
+        world.setSpawnLimit(SpawnCategory.WATER_UNDERGROUND_CREATURE, 2);
+        world.setSpawnLimit(SpawnCategory.AMBIENT, 2);
+        world.setSpawnLimit(SpawnCategory.AXOLOTL, 2);
+        try {
+            if (world.getSimulationDistance() > 5) {
+                world.setSimulationDistance(5);
+            }
+            if (world.getViewDistance() > 8) {
+                world.setViewDistance(8);
+            }
+        } catch (UnsupportedOperationException ignored) {
+        }
 
         WorldBorder border = world.getWorldBorder();
         border.reset();

@@ -35,6 +35,8 @@ public final class DeathmatchArena {
     private final JavaPlugin plugin;
     private final Set<BlockPos> placedBlocks = ConcurrentHashMap.newKeySet();
     private volatile Location customCenter;
+    private volatile java.util.UUID cachedArenaWorldUid;
+    private volatile boolean arenaWorldResolved;
 
     public DeathmatchArena(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -72,6 +74,8 @@ public final class DeathmatchArena {
 
     public void setArenaCenter(Location location) {
         this.customCenter = location.clone();
+        this.cachedArenaWorldUid = location.getWorld().getUID();
+        this.arenaWorldResolved = true;
         var cfg = plugin.getConfig();
         cfg.set("deathmatch.mode", "WORLD");
         cfg.set("deathmatch.world", location.getWorld().getName());
@@ -84,6 +88,12 @@ public final class DeathmatchArena {
         plugin.saveConfig();
     }
 
+    public void invalidateCache() {
+        this.customCenter = null;
+        this.cachedArenaWorldUid = null;
+        this.arenaWorldResolved = false;
+    }
+
     public boolean isCustomArenaConfigured(PluginConfig config) {
         return "WORLD".equalsIgnoreCase(config.deathmatch().mode()) && getArenaCenter(config) != null;
     }
@@ -92,8 +102,14 @@ public final class DeathmatchArena {
         if (world == null || !"WORLD".equalsIgnoreCase(config.deathmatch().mode())) {
             return false;
         }
+        if (arenaWorldResolved) {
+            return cachedArenaWorldUid != null && world.getUID().equals(cachedArenaWorldUid);
+        }
         Location center = getArenaCenter(config);
-        return center != null && center.getWorld() != null && world.getUID().equals(center.getWorld().getUID());
+        java.util.UUID uid = (center != null && center.getWorld() != null) ? center.getWorld().getUID() : null;
+        cachedArenaWorldUid = uid;
+        arenaWorldResolved = true;
+        return uid != null && world.getUID().equals(uid);
     }
 
     public void recordPlaced(Block block) {

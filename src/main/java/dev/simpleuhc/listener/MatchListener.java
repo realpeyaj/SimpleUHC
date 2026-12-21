@@ -478,34 +478,41 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onLiquidFlow(BlockFromToEvent event) {
-        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+        if (matchEngine.isCustomDeathmatchActive()
+            && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
             deathmatchArena.recordPlaced(event.getToBlock());
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockForm(BlockFormEvent event) {
-        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+        if (matchEngine.isCustomDeathmatchActive()
+            && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
             deathmatchArena.recordPlaced(event.getBlock());
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
-        if (deathmatchArena.isArenaWorld(event.getLocation().getWorld(), plugin.pluginConfig())) {
+        if (matchEngine.isCustomDeathmatchActive()
+            && deathmatchArena.isArenaWorld(event.getLocation().getWorld(), plugin.pluginConfig())) {
             event.blockList().removeIf(b -> !deathmatchArena.isPlayerPlaced(b));
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
-        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+        if (matchEngine.isCustomDeathmatchActive()
+            && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
             event.blockList().removeIf(b -> !deathmatchArena.isPlayerPlaced(b));
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockBurn(BlockBurnEvent event) {
+        if (!matchEngine.isCustomDeathmatchActive()) {
+            return;
+        }
         Block block = event.getBlock();
         if (deathmatchArena.isArenaWorld(block.getWorld(), plugin.pluginConfig())
             && !deathmatchArena.isPlayerPlaced(block)) {
@@ -515,6 +522,9 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockSpread(BlockSpreadEvent event) {
+        if (!matchEngine.isCustomDeathmatchActive()) {
+            return;
+        }
         if (event.getNewState().getType() == Material.FIRE
             && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
             event.setCancelled(true);

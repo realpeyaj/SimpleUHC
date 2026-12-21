@@ -125,6 +125,8 @@ public final class SimpleUHC extends JavaPlugin {
         reloadConfig();
         this.pluginConfig = PluginConfig.load(getConfig());
         this.messages.reload();
+        this.worldManager.invalidateLobbyCache();
+        this.deathmatchArena.invalidateCache();
         this.goldenHeadRecipe.register(pluginConfig.rules().goldenHead(), messages);
         if (matchEngine.phase() == dev.simpleuhc.match.MatchPhase.LOBBY) {
             this.scenarioManager.resetToDefaults(pluginConfig);
