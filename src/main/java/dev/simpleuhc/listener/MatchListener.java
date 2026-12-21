@@ -161,7 +161,7 @@ public final class MatchListener implements Listener {
         }
         PlayerTeleportEvent.TeleportCause cause = event.getCause();
         if (cause != PlayerTeleportEvent.TeleportCause.ENDER_PEARL
-            && cause != PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT
+            && cause != PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT
             && cause != PlayerTeleportEvent.TeleportCause.SPECTATE) {
             return;
         }
