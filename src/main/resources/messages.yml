@@ -1,4 +1,4 @@
-prefix: "<gold><bold>UHC</bold></gold> <dark_gray>│</dark_gray> "
+prefix: "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> "
 
 general:
   no-permission: "<red>You do not have permission to do that.</red>"
@@ -20,6 +20,7 @@ match:
   preparing-world: "<gray>Preparing match world...</gray>"
   world-ready: "<green>Match world ready.</green> <gray>Scattering players...</gray>"
   started: "<green><bold>Match started!</bold></green> <gray>Grace period ends in</gray> <yellow>{grace}</yellow><gray>.</gray>"
+  final-heal: "<green><bold>Final Heal</bold></green> <gray>applied! All players restored to full health.</gray>"
   pvp-enabled: "<red><bold>PvP is now enabled!</bold></red> <gray>Border shrinks in</gray> <yellow>{meetup}</yellow><gray>.</gray>"
   border-shrinking: "<red><bold>Border shrinking</bold></red> <gray>smoothly to</gray> <gold>±{radius}</gold> <gray>over</gray> <yellow>{duration}</yellow><gray>.</gray>"
   border-paused: "<yellow>Border paused at</yellow> <gold>±{radius}</gold> <gray>for</gray> <yellow>{duration}</yellow><gray>.</gray>"
@@ -34,10 +35,10 @@ match:
   stopped: "<yellow>Match stopped by an administrator.</yellow>"
   not-enough-players: "<red>Need at least {min} queued players to start.</red>"
   pvp-blocked: "<gray>PvP is disabled during grace period.</gray>"
-  noclean-active: "<yellow>You have NoClean invulnerability for {seconds}s.</yellow>"
-  noclean-expired: "<gray>Your NoClean invulnerability expired.</gray>"
-  noclean-blocked: "<red>That player currently has NoClean protection.</red>"
-  safeloot-blocked: "<red>That Timebomb chest is protected by SafeLoot.</red>"
+  bow-hit: "<gold>{target}</gold> <gray>is at</gray> <red>{hp}♥</red>"
+  spectating-joined: "<gray>Now spectating the active match.</gray>"
+  spectating-unavailable: "<red>No active match available to spectate.</red>"
+  spectator-teammates-only: "<red>You can only spectate your teammates.</red>"
 
 team:
   solo-mode: "<red>Teams are disabled (Solo mode).</red>"

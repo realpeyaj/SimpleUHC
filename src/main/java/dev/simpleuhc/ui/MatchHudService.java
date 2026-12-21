@@ -246,6 +246,7 @@ public final class MatchHudService {
 
         if (matchEngine.isMatchWorld(player.getWorld()) && (phase.isActiveMatch() || phase == MatchPhase.ENDED)) {
             if (matchEngine.isSpectator(id)) {
+                clampSpectatorToBorder(player);
                 sendActionBar(player, cache, substitute(abCfg.spectatorFormat(), Map.of(
                     "alive", String.valueOf(matchEngine.alive().size()),
                     "border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius()))
@@ -263,16 +264,13 @@ public final class MatchHudService {
             int borderEdge = Math.max(0, (int) Math.floor(radius - Math.max(Math.abs(loc.getX()), Math.abs(loc.getZ()))));
             String edgeColor = borderEdge <= abCfg.dangerEdgeDistance() ? "red" : "white";
 
-            long noCleanSec = matchEngine.noCleanRemainingSeconds(id);
-            Map<String, String> vars = new HashMap<>(8);
+            Map<String, String> vars = new HashMap<>(6);
             vars.put("arrow", arrow);
             vars.put("center_dist", String.valueOf(centerDist));
             vars.put("border_edge", String.valueOf(borderEdge));
             vars.put("edge_color", edgeColor);
-            vars.put("noclean", String.valueOf(noCleanSec));
 
-            String template = noCleanSec > 0 ? abCfg.nocleanFormat() : abCfg.matchFormat();
-            sendActionBar(player, cache, substitute(template, vars));
+            sendActionBar(player, cache, substitute(abCfg.matchFormat(), vars));
             return;
         }
 
@@ -282,6 +280,18 @@ public final class MatchHudService {
             cache.lastActionBarRaw = null;
             cache.lastActionBarComponent = null;
         }
+    }
+
+    private void clampSpectatorToBorder(Player spectator) {
+        double limit = matchEngine.currentBorderRadius() + 16.0;
+        Location loc = spectator.getLocation();
+        if (Math.abs(loc.getX()) <= limit && Math.abs(loc.getZ()) <= limit) {
+            return;
+        }
+        double clampedX = Math.max(-limit + 4.0, Math.min(limit - 4.0, loc.getX()));
+        double clampedZ = Math.max(-limit + 4.0, Math.min(limit - 4.0, loc.getZ()));
+        Location inside = new Location(loc.getWorld(), clampedX, Math.max(loc.getY(), 70.0), clampedZ, loc.getYaw(), loc.getPitch());
+        spectator.teleportAsync(inside);
     }
 
     private void sendActionBar(Player player, HudCache cache, String raw) {

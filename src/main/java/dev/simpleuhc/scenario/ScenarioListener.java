@@ -1,15 +1,11 @@
 package dev.simpleuhc.scenario;
 
-import dev.simpleuhc.SimpleUHC;
 import dev.simpleuhc.match.MatchEngine;
-import dev.simpleuhc.match.TeamManager;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
-import org.bukkit.block.Chest;
-import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Player;
@@ -17,52 +13,26 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.entity.EntityShootBowEvent;
-import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 public final class ScenarioListener implements Listener {
 
     private static final int MAX_TIMBER_LOGS = 96;
-    private static final long TIMEBOMB_DELAY_TICKS = 30L * 20L;
 
-    private record BlockKey(UUID worldId, int x, int y, int z) {
-        static BlockKey of(Block block) {
-            return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        }
-    }
-
-    private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
     private final ScenarioManager scenarioManager;
-    private final TeamManager teamManager;
-    private final Map<BlockKey, UUID> safeLootOwners = new ConcurrentHashMap<>();
 
-    public ScenarioListener(
-        SimpleUHC plugin,
-        MatchEngine matchEngine,
-        ScenarioManager scenarioManager,
-        TeamManager teamManager
-    ) {
-        this.plugin = plugin;
+    public ScenarioListener(MatchEngine matchEngine, ScenarioManager scenarioManager) {
         this.matchEngine = matchEngine;
         this.scenarioManager = scenarioManager;
-        this.teamManager = teamManager;
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -112,122 +82,17 @@ public final class ScenarioListener implements Listener {
         if (!(event.getView().getPlayer() instanceof Player player)) {
             return;
         }
-        if (!matchEngine.isMatchWorld(player.getWorld())) {
+        if (!matchEngine.isMatchWorld(player.getWorld()) || !scenarioManager.isActive(Scenario.HASTEYBOYS)) {
             return;
         }
         ItemStack result = event.getInventory().getResult();
-        if (result == null) {
+        if (result == null || !isHasteyTool(result.getType())) {
             return;
         }
-
-        if (scenarioManager.isActive(Scenario.BOWLESS) && result.getType() == Material.BOW) {
-            event.getInventory().setResult(null);
-            return;
-        }
-
-        if (scenarioManager.isActive(Scenario.HASTEYBOYS) && isHasteyTool(result.getType())) {
-            ItemStack enchanted = result.clone();
-            enchanted.addUnsafeEnchantment(Enchantment.EFFICIENCY, 3);
-            enchanted.addUnsafeEnchantment(Enchantment.UNBREAKING, 1);
-            event.getInventory().setResult(enchanted);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
-    public void onBowShoot(EntityShootBowEvent event) {
-        if (!(event.getEntity() instanceof Player player)) {
-            return;
-        }
-        if (matchEngine.isMatchWorld(player.getWorld()) && scenarioManager.isActive(Scenario.BOWLESS)) {
-            event.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
-    public void onFireDamage(EntityDamageEvent event) {
-        if (!(event.getEntity() instanceof Player player)) {
-            return;
-        }
-        if (!matchEngine.isMatchWorld(player.getWorld()) || !scenarioManager.isActive(Scenario.FIRELESS)) {
-            return;
-        }
-        DamageType type = event.getDamageSource().getDamageType();
-        if (type == DamageType.IN_FIRE
-            || type == DamageType.ON_FIRE
-            || type == DamageType.LAVA
-            || type == DamageType.HOT_FLOOR
-            || type == DamageType.CAMPFIRE) {
-            event.setCancelled(true);
-            player.setFireTicks(0);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGH)
-    public void onPlayerDeathTimebomb(PlayerDeathEvent event) {
-        Player victim = event.getEntity();
-        if (!matchEngine.isMatchWorld(victim.getWorld()) || !scenarioManager.isActive(Scenario.TIMEBOMB)) {
-            return;
-        }
-        List<ItemStack> loot = new ArrayList<>(event.getDrops());
-        event.getDrops().clear();
-
-        Location loc = victim.getLocation().toBlockLocation();
-        Block primary = loc.getBlock();
-        if (!Bukkit.isOwnedByCurrentRegion(primary.getLocation())) {
-            return;
-        }
-        primary.setType(Material.CHEST, false);
-        if (!(primary.getState() instanceof Chest chest)) {
-            return;
-        }
-
-        Inventory inv = chest.getBlockInventory();
-        for (ItemStack item : loot) {
-            if (item == null || item.getType().isAir()) {
-                continue;
-            }
-            Map<Integer, ItemStack> overflow = inv.addItem(item);
-            for (ItemStack extra : overflow.values()) {
-                loc.getWorld().dropItemNaturally(loc.clone().add(0.5, 1.0, 0.5), extra);
-            }
-        }
-
-        BlockKey chestKey = BlockKey.of(primary);
-        Player killer = victim.getKiller();
-        if (scenarioManager.isActive(Scenario.SAFELOOT) && killer != null) {
-            safeLootOwners.put(chestKey, killer.getUniqueId());
-        }
-
-        Bukkit.getRegionScheduler().runDelayed(plugin, loc, task -> {
-            safeLootOwners.remove(chestKey);
-            if (!matchEngine.isMatchWorld(loc.getWorld())) {
-                return;
-            }
-            Block target = loc.getBlock();
-            if (target.getType() == Material.CHEST && target.getState() instanceof Chest c) {
-                c.getBlockInventory().clear();
-                target.setType(Material.AIR, false);
-                loc.getWorld().createExplosion(loc.clone().add(0.5, 0.5, 0.5), 4.0f, false, true);
-            }
-        }, TIMEBOMB_DELAY_TICKS);
-    }
-
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onChestOpen(PlayerInteractEvent event) {
-        Block clicked = event.getClickedBlock();
-        if (clicked == null || clicked.getType() != Material.CHEST) {
-            return;
-        }
-        UUID owner = safeLootOwners.get(BlockKey.of(clicked));
-        if (owner == null) {
-            return;
-        }
-        Player player = event.getPlayer();
-        if (player.getUniqueId().equals(owner) || teamManager.areTeammates(player.getUniqueId(), owner)) {
-            return;
-        }
-        event.setCancelled(true);
-        plugin.messages().send(player, "match.safeloot-blocked");
+        ItemStack enchanted = result.clone();
+        enchanted.addUnsafeEnchantment(Enchantment.EFFICIENCY, 3);
+        enchanted.addUnsafeEnchantment(Enchantment.UNBREAKING, 1);
+        event.getInventory().setResult(enchanted);
     }
 
     private void chopTree(Block origin) {
@@ -246,10 +111,7 @@ public final class ScenarioListener implements Listener {
                             continue;
                         }
                         Block neighbor = current.getRelative(dx, dy, dz);
-                        if (visited.contains(neighbor)) {
-                            continue;
-                        }
-                        if (!Tag.LOGS.isTagged(neighbor.getType())) {
+                        if (visited.contains(neighbor) || !Tag.LOGS.isTagged(neighbor.getType())) {
                             continue;
                         }
                         if (!Bukkit.isOwnedByCurrentRegion(neighbor.getLocation())) {

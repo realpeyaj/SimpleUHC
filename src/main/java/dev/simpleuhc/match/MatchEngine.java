@@ -3,7 +3,6 @@ package dev.simpleuhc.match;
 import dev.simpleuhc.SimpleUHC;
 import dev.simpleuhc.config.Messages;
 import dev.simpleuhc.config.PluginConfig;
-import dev.simpleuhc.scenario.Scenario;
 import dev.simpleuhc.scenario.ScenarioManager;
 import dev.simpleuhc.storage.EloCalculator;
 import dev.simpleuhc.storage.PlayerStats;
@@ -19,6 +18,7 @@ import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,17 +45,21 @@ public final class MatchEngine {
     private final StatsStore statsStore;
     private final Random random = new Random();
 
+    private record CombatTag(UUID attackerId, String attackerName, long expiresAtMillis) {}
+
     private final Set<UUID> queue = ConcurrentHashMap.newKeySet();
     private final Set<UUID> alive = ConcurrentHashMap.newKeySet();
     private final Set<UUID> spectators = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
     private final Map<UUID, String> participantNames = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> noCleanUntil = new ConcurrentHashMap<>();
+    private final Map<UUID, CombatTag> combatTags = new ConcurrentHashMap<>();
 
     private volatile MatchPhase phase = MatchPhase.LOBBY;
     private volatile MatchWorldManager.MatchWorlds matchWorlds;
     private volatile int lobbyCountdown = -1;
     private volatile long phaseRemainingSeconds = 0L;
+    private volatile long graceElapsedSeconds = 0L;
+    private volatile boolean finalHealApplied = false;
     private volatile int borderStageIndex = 0;
     private volatile boolean borderPaused = false;
     private volatile double displayedBorderDiameter;
@@ -255,17 +259,7 @@ public final class MatchEngine {
 
     private void tickOneSecond() {
         PluginConfig cfg = plugin.pluginConfig();
-
-        // Expire NoClean invulnerability notifications
         long now = System.currentTimeMillis();
-        for (var entry : noCleanUntil.entrySet()) {
-            if (now >= entry.getValue() && noCleanUntil.remove(entry.getKey(), entry.getValue())) {
-                Player p = Bukkit.getPlayer(entry.getKey());
-                if (p != null) {
-                    plugin.messages().send(p, "match.noclean-expired");
-                }
-            }
-        }
 
         switch (phase) {
             case LOBBY -> tickLobby();
@@ -430,12 +424,19 @@ public final class MatchEngine {
     private void enterGracePhase(PluginConfig cfg) {
         phase = MatchPhase.GRACE;
         phaseRemainingSeconds = cfg.match().graceSeconds();
+        graceElapsedSeconds = 0L;
+        finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() >= cfg.match().graceSeconds();
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
         checkWinCondition();
     }
 
     private void tickGrace(PluginConfig cfg) {
+        graceElapsedSeconds++;
+        if (!finalHealApplied && graceElapsedSeconds >= cfg.match().finalHealSeconds()) {
+            finalHealApplied = true;
+            applyFinalHeal();
+        }
         if (phaseRemainingSeconds <= 0) {
             phase = MatchPhase.PVP;
             phaseRemainingSeconds = cfg.match().pvpSeconds();
@@ -444,6 +445,24 @@ public final class MatchEngine {
             return;
         }
         phaseRemainingSeconds--;
+    }
+
+    private void applyFinalHeal() {
+        for (UUID id : alive) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline()) {
+                player.getScheduler().run(plugin, task -> {
+                    var maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
+                    if (maxHealth != null) {
+                        player.setHealth(maxHealth.getValue());
+                    }
+                    player.setFoodLevel(20);
+                    player.setSaturation(20.0f);
+                }, null);
+            }
+        }
+        broadcastMatch("match.final-heal", Map.of());
+        plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.FINAL_HEAL);
     }
 
     private void tickPvp(PluginConfig cfg) {
@@ -553,28 +572,68 @@ public final class MatchEngine {
         }
     }
 
-    public void handleDeath(Player victim, Player killer) {
+    public void recordCombatTag(UUID victimId, UUID attackerId, String attackerName) {
+        int seconds = plugin.pluginConfig().match().combatTagSeconds();
+        if (seconds <= 0 || victimId.equals(attackerId)) {
+            return;
+        }
+        combatTags.put(victimId, new CombatTag(attackerId, attackerName, System.currentTimeMillis() + (seconds * 1000L)));
+    }
+
+    public boolean joinAsSpectator(Player player) {
+        PluginConfig cfg = plugin.pluginConfig();
+        MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+        if (!cfg.rules().allowSpectators() || worlds == null || !phase.isActiveMatch() || phase == MatchPhase.SCATTERING) {
+            plugin.messages().send(player, "match.spectating-unavailable");
+            return false;
+        }
+        UUID id = player.getUniqueId();
+        if (alive.contains(id) || spectators.contains(id)) {
+            return false;
+        }
+        removeFromQueueQuietly(id);
+        worldManager.resolveSafeSurface(worlds.overworld(), 0, 0).thenAccept(loc ->
+            player.teleportAsync(loc.clone().add(0, 12, 0)).thenAccept(ok -> {
+                if (Boolean.TRUE.equals(ok)) {
+                    makeSpectator(player);
+                    plugin.messages().send(player, "match.spectating-joined");
+                }
+            })
+        );
+        return true;
+    }
+
+    public void handleDeath(Player victim, Player directKiller) {
         UUID victimId = victim.getUniqueId();
         if (!alive.remove(victimId)) {
             return;
         }
         combatLogger.markReconnected(victimId);
-        noCleanUntil.remove(victimId);
+        CombatTag tag = combatTags.remove(victimId);
         PluginConfig cfg = plugin.pluginConfig();
 
-        if (killer != null && !killer.getUniqueId().equals(victimId)) {
-            UUID killerId = killer.getUniqueId();
-            matchKills.merge(killerId, 1, Integer::sum);
-            applyKillElo(killerId, killer.getName(), victimId, victim.getName(), cfg);
+        UUID killerId = null;
+        String killerName = null;
+        if (directKiller != null && !directKiller.getUniqueId().equals(victimId)) {
+            killerId = directKiller.getUniqueId();
+            killerName = directKiller.getName();
+        } else if (tag != null && System.currentTimeMillis() <= tag.expiresAtMillis() && !tag.attackerId().equals(victimId)) {
+            killerId = tag.attackerId();
+            killerName = tag.attackerName();
+        }
 
-            if (scenarioManager.isActive(Scenario.NOCLEAN)) {
-                grantNoClean(killer, 20);
+        if (killerId != null) {
+            matchKills.merge(killerId, 1, Integer::sum);
+            applyKillElo(killerId, killerName, victimId, victim.getName(), cfg);
+
+            Player killerOnline = Bukkit.getPlayer(killerId);
+            if (killerOnline != null) {
+                plugin.sounds().play(killerOnline, SoundEffects.Cue.KILL);
             }
-            plugin.sounds().play(killer, SoundEffects.Cue.KILL);
             plugin.sounds().play(victim, SoundEffects.Cue.ELIMINATION);
             broadcastMatch("match.eliminated-by", Map.of(
                 "victim", victim.getName(),
-                "killer", killer.getName(),
+                "killer", killerName,
                 "alive", String.valueOf(alive.size())
             ));
         } else {
@@ -771,7 +830,7 @@ public final class MatchEngine {
         spectators.clear();
         matchKills.clear();
         participantNames.clear();
-        noCleanUntil.clear();
+        combatTags.clear();
         combatLogger.clear();
         teamManager.clearMatchBadges();
         if (plugin.pluginConfig().queue().teamSize() > 1) {
@@ -779,6 +838,8 @@ public final class MatchEngine {
         }
         lobbyCountdown = -1;
         phaseRemainingSeconds = 0L;
+        graceElapsedSeconds = 0L;
+        finalHealApplied = false;
         borderStageIndex = 0;
         borderPaused = false;
         borderLerpDurationMillis = 0L;
@@ -809,10 +870,14 @@ public final class MatchEngine {
     }
 
     private void resetPlayerForMatch(Player player) {
+        List<PluginConfig.StarterItem> starters = plugin.pluginConfig().match().starterItems();
         player.getScheduler().run(plugin, task -> {
             player.setGameMode(GameMode.SURVIVAL);
             resetVitals(player);
             player.getInventory().clear();
+            for (PluginConfig.StarterItem item : starters) {
+                player.getInventory().addItem(new ItemStack(item.material(), item.amount()));
+            }
         }, null);
     }
 
@@ -835,31 +900,6 @@ public final class MatchEngine {
         player.setLevel(0);
         player.setExp(0.0f);
         player.getActivePotionEffects().forEach(effect -> player.removePotionEffect(effect.getType()));
-    }
-
-    public void grantNoClean(Player player, int seconds) {
-        noCleanUntil.put(player.getUniqueId(), System.currentTimeMillis() + (seconds * 1000L));
-        plugin.messages().send(player, "match.noclean-active", Map.of("seconds", String.valueOf(seconds)));
-    }
-
-    public boolean hasNoClean(UUID uuid) {
-        Long until = noCleanUntil.get(uuid);
-        return until != null && System.currentTimeMillis() < until;
-    }
-
-    public long noCleanRemainingSeconds(UUID uuid) {
-        Long until = noCleanUntil.get(uuid);
-        if (until == null) {
-            return 0L;
-        }
-        long remainingMs = until - System.currentTimeMillis();
-        return remainingMs > 0L ? (long) Math.ceil(remainingMs / 1000.0) : 0L;
-    }
-
-    public void stripNoClean(Player player) {
-        if (noCleanUntil.remove(player.getUniqueId()) != null) {
-            plugin.messages().send(player, "match.noclean-expired");
-        }
     }
 
     public Set<UUID> matchAudience() {

@@ -42,7 +42,8 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 | Command | Permission | Description |
 | :--- | :--- | :--- |
 | `/uhc join` / `leave` / `toggle` | — | Join, leave, or toggle match queue |
-| `/uhc vote <scenario>` | `simpleuhc.vote` | Toggle a lobby scenario vote |
+| `/uhc spectate` | — | Spectate the active match |
+| `/uhc vote [scenario]` | `simpleuhc.vote` | Open the 1-row vote GUI or toggle a vote |
 | `/uhc scenarios [toggle <name>]` | `simpleuhc.host` (toggle) | List or toggle scenarios |
 | `/uhc start [force]` / `stop` | `simpleuhc.host` | Start or stop a match |
 | `/uhc stats [player]` / `top` | — | View ELO stats and leaderboard |
@@ -53,7 +54,9 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 
 ## Scenarios
 
-`cutclean` · `hasteyboys` · `timber` · `timebomb` · `noclean` · `safeloot` · `fireless` · `bowless`
+Pure vanilla UHC by default (`scenarios.default-enabled: []`). Optional QoL scenarios via config, host toggle, or lobby vote GUI:
+
+`cutclean` · `hasteyboys` · `timber`
 
 ## Placeholders (PlaceholderAPI)
 

@@ -61,6 +61,10 @@ public final class ScenarioManager {
         return true;
     }
 
+    public boolean hasVoted(UUID playerId, Scenario scenario) {
+        return votes.get(scenario).contains(playerId);
+    }
+
     public int voteCount(Scenario scenario) {
         return votes.get(scenario).size();
     }

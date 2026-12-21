@@ -9,6 +9,7 @@ import dev.simpleuhc.scenario.Scenario;
 import dev.simpleuhc.scenario.ScenarioManager;
 import dev.simpleuhc.storage.PlayerStats;
 import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.ScenarioVoteMenu;
 import dev.simpleuhc.ui.SoundEffects;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -27,31 +28,34 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "start", "stop", "vote", "scenarios", "stats", "top", "setlobby", "spawnnpc", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "start", "stop", "vote", "scenarios", "stats", "top", "setlobby", "spawnnpc", "reload", "debug"
     );
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
     private final ScenarioManager scenarioManager;
     private final StatsStore statsStore;
+    private final ScenarioVoteMenu voteMenu;
 
     public UhcCommand(
         SimpleUHC plugin,
         MatchEngine matchEngine,
         ScenarioManager scenarioManager,
-        StatsStore statsStore
+        StatsStore statsStore,
+        ScenarioVoteMenu voteMenu
     ) {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
         this.scenarioManager = scenarioManager;
         this.statsStore = statsStore;
+        this.voteMenu = voteMenu;
     }
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         Messages msg = plugin.messages();
         if (args.length == 0) {
-            sender.sendMessage(msg.parse("<gold><bold>SimpleUHC</bold></gold> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|vote|scenarios|stats|top|start|stop|debug></gray>"));
+            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|vote|scenarios|stats|top|start|stop|debug></gray>"));
             return true;
         }
 
@@ -81,6 +85,13 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 } else {
                     matchEngine.joinQueue(player);
                 }
+            }
+            case "spectate" -> {
+                if (!(sender instanceof Player player)) {
+                    msg.send(sender, "general.players-only");
+                    return true;
+                }
+                matchEngine.joinAsSpectator(player);
             }
             case "start" -> handleStart(sender, args, msg);
             case "stop" -> {
@@ -154,7 +165,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 2) {
-            sender.sendMessage(msg.parse("<gray>Usage: /uhc vote <scenario></gray>"));
+            voteMenu.open(player);
             return;
         }
         Optional<Scenario> opt = Scenario.byId(args[1]);
@@ -271,7 +282,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             String pos = String.format(Locale.ROOT, "%.2f %.2f %.2f", loc.getX(), loc.getY() + 2.35, loc.getZ());
             player.performCommand("holo create text " + holoId);
             player.performCommand("holo edit " + holoId + " teleport " + pos);
-            player.performCommand("holo edit " + holoId + " setline 1 <gold><bold>SIMPLE UHC</bold></gold> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
+            player.performCommand("holo edit " + holoId + " setline 1 <dark_red><bold>SIMPLE UHC</bold></dark_red> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
             player.performCommand("holo edit " + holoId + " addline <green>◆ %uhc_players%/%uhc_max%</green> <dark_gray>│</dark_gray> <yellow>%uhc_status%</yellow>");
             player.performCommand("holo edit " + holoId + " addline <gray>Click to Queue</gray>");
             player.performCommand("holo edit " + holoId + " updateTextInterval 20");
@@ -287,7 +298,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         }
         var worlds = matchEngine.matchWorlds();
         String matchWorldName = worlds == null ? "none" : worlds.overworld().getName();
-        sender.sendMessage(msg.parse("<gold><bold>SimpleUHC Debug</bold></gold>"));
+        sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC Debug</bold></dark_red>"));
         sender.sendMessage(msg.parse("<gray>Phase:</gray> <white>" + matchEngine.phase() + "</white> <dark_gray>|</dark_gray> <gray>Timer:</gray> <yellow>" + PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()) + "</yellow>"));
         sender.sendMessage(msg.parse("<gray>Queue:</gray> <gold>" + matchEngine.queue().size() + "</gold> <dark_gray>|</dark_gray> <gray>Alive:</gray> <green>" + matchEngine.alive().size() + "</green> <dark_gray>|</dark_gray> <gray>Countdown:</gray> <white>" + matchEngine.lobbyCountdown() + "</white>"));
         sender.sendMessage(msg.parse("<gray>World:</gray> <aqua>" + matchWorldName + "</aqua> <dark_gray>|</dark_gray> <gray>Standby:</gray> <green>" + plugin.worldManager().standbyStatus() + "</green> <dark_gray>|</dark_gray> <gray>Border:</gray> <red>±" + Math.round(matchEngine.currentBorderRadius()) + "</red>"));

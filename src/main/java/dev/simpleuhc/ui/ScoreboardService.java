@@ -39,6 +39,7 @@ import java.util.logging.Level;
 public final class ScoreboardService {
 
     private static final String OBJECTIVE_NAME = "simpleuhc_sb";
+    private static final String HEALTH_OBJECTIVE_NAME = "simpleuhc_hp";
     private static final int MAX_LINES = 15;
     private static final String[] ROW_KEYS = new String[MAX_LINES];
 
@@ -238,9 +239,28 @@ public final class ScoreboardService {
             int currentBadgeVersion = teamManager.badgeVersion();
             if (state.lastBadgeVersion != currentBadgeVersion || state.lastInMatch != inMatch) {
                 syncNametags(state.board, cfg.nametags(), inMatch);
+                syncBelowNameHealth(state.board, cfg.nametags().showHealthBelowName(), inMatch);
                 state.lastBadgeVersion = currentBadgeVersion;
                 state.lastInMatch = inMatch;
             }
+        }
+    }
+
+    private void syncBelowNameHealth(Scoreboard board, boolean enabled, boolean inMatch) {
+        Objective existing = board.getObjective(HEALTH_OBJECTIVE_NAME);
+        if (!enabled || !inMatch) {
+            if (existing != null) {
+                existing.unregister();
+            }
+            return;
+        }
+        if (existing == null) {
+            Objective hp = board.registerNewObjective(
+                HEALTH_OBJECTIVE_NAME,
+                Criteria.HEALTH,
+                plugin.messages().parse("<red>♥</red>")
+            );
+            hp.setDisplaySlot(DisplaySlot.BELOW_NAME);
         }
     }
 

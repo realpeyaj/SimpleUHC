@@ -37,7 +37,7 @@ public final class Messages {
             }
         } catch (Exception ignored) {
         }
-        prefix = config.getString("prefix", "<gold><bold>UHC</bold></gold> <dark_gray>│</dark_gray> ");
+        prefix = config.getString("prefix", "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> ");
     }
 
     public String raw(String path) {

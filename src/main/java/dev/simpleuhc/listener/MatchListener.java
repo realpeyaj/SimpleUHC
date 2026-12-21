@@ -1,13 +1,12 @@
 package dev.simpleuhc.listener;
 
+import com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent;
 import dev.simpleuhc.SimpleUHC;
 import dev.simpleuhc.config.PluginConfig;
 import dev.simpleuhc.match.GoldenHeadRecipe;
 import dev.simpleuhc.match.MatchEngine;
 import dev.simpleuhc.match.MatchPhase;
 import dev.simpleuhc.match.TeamManager;
-import dev.simpleuhc.scenario.Scenario;
-import dev.simpleuhc.scenario.ScenarioManager;
 import dev.simpleuhc.staff.StaffManager;
 import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.MatchHudService;
@@ -21,6 +20,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.block.Block;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
@@ -36,6 +36,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
@@ -53,7 +54,6 @@ public final class MatchListener implements Listener {
     private final MatchEngine matchEngine;
     private final MatchWorldManager worldManager;
     private final TeamManager teamManager;
-    private final ScenarioManager scenarioManager;
     private final GoldenHeadRecipe goldenHeadRecipe;
     private final StaffManager staffManager;
     private final StatsStore statsStore;
@@ -66,7 +66,6 @@ public final class MatchListener implements Listener {
         MatchEngine matchEngine,
         MatchWorldManager worldManager,
         TeamManager teamManager,
-        ScenarioManager scenarioManager,
         GoldenHeadRecipe goldenHeadRecipe,
         StaffManager staffManager,
         StatsStore statsStore,
@@ -77,7 +76,6 @@ public final class MatchListener implements Listener {
         this.matchEngine = matchEngine;
         this.worldManager = worldManager;
         this.teamManager = teamManager;
-        this.scenarioManager = scenarioManager;
         this.goldenHeadRecipe = goldenHeadRecipe;
         this.staffManager = staffManager;
         this.statsStore = statsStore;
@@ -166,20 +164,64 @@ public final class MatchListener implements Listener {
             return;
         }
 
-        if (matchEngine.hasNoClean(victim.getUniqueId())) {
-            event.setCancelled(true);
-            plugin.messages().send(attacker, "match.noclean-blocked");
-            return;
-        }
-        if (matchEngine.hasNoClean(attacker.getUniqueId())) {
-            matchEngine.stripNoClean(attacker);
-        }
-
         if (cfg.rules().nerfStrengthTwo()) {
             PotionEffect strength = attacker.getPotionEffect(PotionEffectType.STRENGTH);
             if (strength != null && strength.getAmplifier() >= 1) {
                 event.setDamage(Math.max(1.0, event.getDamage() - 3.0));
             }
+        }
+        matchEngine.recordCombatTag(victim.getUniqueId(), attacker.getUniqueId(), attacker.getName());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBowHitFeedback(EntityDamageByEntityEvent event) {
+        if (!plugin.pluginConfig().rules().bowHitHealthFeedback()) {
+            return;
+        }
+        if (!(event.getEntity() instanceof Player victim)) {
+            return;
+        }
+        if (!(event.getDamager() instanceof AbstractArrow arrow) || !(arrow.getShooter() instanceof Player shooter)) {
+            return;
+        }
+        if (shooter.getUniqueId().equals(victim.getUniqueId()) || !matchEngine.isMatchWorld(victim.getWorld())) {
+            return;
+        }
+        double remaining = Math.max(0.0, victim.getHealth() - event.getFinalDamage());
+        plugin.messages().send(shooter, "match.bow-hit", Map.of(
+            "target", victim.getName(),
+            "hp", String.format("%.1f", remaining)
+        ));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onScatterFreeze(PlayerMoveEvent event) {
+        if (matchEngine.phase() != MatchPhase.SCATTERING) {
+            return;
+        }
+        if (!matchEngine.isAlive(event.getPlayer().getUniqueId())) {
+            return;
+        }
+        var from = event.getFrom();
+        var to = event.getTo();
+        if (from.getX() != to.getX() || from.getZ() != to.getZ()) {
+            event.setTo(from.setDirection(to.getDirection()));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onSpectateTarget(PlayerStartSpectatingEntityEvent event) {
+        if (!plugin.pluginConfig().rules().spectatorTeammatesOnly()) {
+            return;
+        }
+        Player spectator = event.getPlayer();
+        if (spectator.hasPermission("simpleuhc.staff") || !matchEngine.isSpectator(spectator.getUniqueId())) {
+            return;
+        }
+        if (event.getNewSpectatorTarget() instanceof Player target
+            && !teamManager.areTeammates(spectator.getUniqueId(), target.getUniqueId())) {
+            event.setCancelled(true);
+            plugin.messages().send(spectator, "match.spectator-teammates-only");
         }
     }
 
@@ -199,6 +241,10 @@ public final class MatchListener implements Listener {
         PluginConfig cfg = plugin.pluginConfig();
 
         if (isProtectedLobbyAction(player, block.getWorld(), cfg)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (matchEngine.phase() == MatchPhase.SCATTERING && matchEngine.isAlive(player.getUniqueId())) {
             event.setCancelled(true);
             return;
         }
@@ -232,7 +278,9 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (isProtectedLobbyAction(event.getPlayer(), event.getBlock().getWorld(), plugin.pluginConfig())) {
+        Player player = event.getPlayer();
+        if (isProtectedLobbyAction(player, event.getBlock().getWorld(), plugin.pluginConfig())
+            || (matchEngine.phase() == MatchPhase.SCATTERING && matchEngine.isAlive(player.getUniqueId()))) {
             event.setCancelled(true);
         }
     }

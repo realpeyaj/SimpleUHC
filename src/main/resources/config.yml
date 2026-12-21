@@ -27,9 +27,13 @@ queue:
 
 match:
   grace-seconds: 600
+  final-heal-seconds: 300
   pvp-seconds: 900
   end-delay-seconds: 12
   reconnect-grace-seconds: 180
+  combat-tag-seconds: 15
+  # Optional starter kit (e.g. ["COOKED_BEEF:16"]). Empty = pure vanilla.
+  starter-items: []
   scatter:
     min-distance: 100
     margin-from-border: 40
@@ -59,6 +63,7 @@ rules:
   apple-drop-rate: 0.025
   flint-drop-rate: 0.25
   nerf-strength-two: true
+  bow-hit-health-feedback: true
   allow-spectators: true
   spectator-teammates-only: false
   golden-head:
@@ -72,9 +77,8 @@ rules:
     speed-amplifier: 0
 
 scenarios:
-  default-enabled:
-    - cutclean
-    - hasteyboys
+  # Pure vanilla UHC by default. Available: cutclean, hasteyboys, timber
+  default-enabled: []
   allow-voting: true
   max-voted: 3
 
@@ -106,12 +110,13 @@ nametags:
   enabled: true
   format: "<{color}>⚑ #{number}</{color}> "
   color-player-name: false
+  show-health-below-name: true
 
 tablist:
   enabled: true
   arena-only: true
   update-interval-ticks: 20
-  header: "\n<gold><bold>SIMPLE UHC</bold></gold> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
+  header: "\n<dark_red><bold>SIMPLE UHC</bold></dark_red> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
   footer: "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"
   player-format: "{tag}<white>{name}</white>  <red>{hp}♥</red>"
 
@@ -119,9 +124,8 @@ actionbar:
   enabled: true
   update-interval-ticks: 10
   danger-edge-distance: 30
-  match-format: "<gold>{arrow} 0,0</gold> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"
-  noclean-format: "<yellow>⛨ NoClean</yellow> <white>{noclean}s</white>  <dark_gray>│</dark_gray>  <gold>{arrow} 0,0</gold> <white>{center_dist}m</white>"
-  queued-format: "<gold>◆</gold> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>/uhc vote</white> <gray>for scenarios</gray>"
+  match-format: "<dark_red>{arrow} 0,0</dark_red> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"
+  queued-format: "<dark_red>◆</dark_red> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>/uhc vote</white> <gray>for scenarios</gray>"
   spectator-format: "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>"
 
 scoreboard:
@@ -129,21 +133,21 @@ scoreboard:
   show-in-lobby-idle: false
   update-interval-ticks: 20
   hide-numbers: true
-  title: "<gold><bold>SIMPLE UHC</bold></gold>"
+  title: "<dark_red><bold>SIMPLE UHC</bold></dark_red>"
   lobby-lines:
     - ""
-    - "<gold>◆</gold> <gray>Queue</gray> <white>{queue}/{max}</white>"
+    - "<dark_red>◆</dark_red> <gray>Queue</gray> <white>{queue}/{max}</white>"
     - "<yellow>⏱</yellow> <gray>Status</gray> <white>{status}</white>"
     - "<aqua>⚑</aqua> <gray>Mode</gray> <white>{mode}</white>"
     - ""
     - "<green>★</green> <gray>ELO</gray> <green>{elo}</green>"
-    - "<gold>⚔</gold> <gray>Wins</gray> <white>{wins}</white>"
+    - "<dark_red>⚔</dark_red> <gray>Wins</gray> <white>{wins}</white>"
     - ""
   match-lines:
     - ""
     - "<yellow>⏱</yellow> <gray>{phase}</gray> <white>{time}</white>"
     - "<green>◆</green> <gray>Alive</gray> <white>{alive}</white>"
-    - "<gold>⚔</gold> <gray>Kills</gray> <white>{kills}</white>"
+    - "<dark_red>⚔</dark_red> <gray>Kills</gray> <white>{kills}</white>"
     - "<red>⛨</red> <gray>Border</gray> <white>±{border_radius}</white>"
     - ""
     - "<aqua>★</aqua> <gray>ELO</gray> <aqua>{elo}</aqua>"
@@ -156,6 +160,7 @@ sounds:
   queue-leave: "block.note_block.bass:0.45:0.95, block.note_block.bass:0.35:0.7@2"
   countdown: "block.note_block.hat:0.45:1.1, block.note_block.pling:0.5:1.2@0"
   match-start: "item.goat_horn.sound.2:0.8:1.0, block.note_block.chime:0.5:1.3@4"
+  final-heal: "block.amethyst_block.chime:0.65:1.15, block.amethyst_block.chime:0.7:1.5@3"
   pvp-enabled: "item.goat_horn.sound.5:0.8:1.0"
   border-shrink: "item.goat_horn.sound.0:0.7:0.95"
   kill: "entity.experience_orb.pickup:0.75:1.4, entity.experience_orb.pickup:0.8:1.85@2"

@@ -53,11 +53,16 @@ public record PluginConfig(
         boolean friendlyFire
     ) {}
 
+    public record StarterItem(Material material, int amount) {}
+
     public record Match(
         int graceSeconds,
+        int finalHealSeconds,
         int pvpSeconds,
         int endDelaySeconds,
         int reconnectGraceSeconds,
+        int combatTagSeconds,
+        List<StarterItem> starterItems,
         int scatterMinDistance,
         int scatterMarginFromBorder,
         int scatterBatchSize,
@@ -91,6 +96,7 @@ public record PluginConfig(
         double appleDropRate,
         double flintDropRate,
         boolean nerfStrengthTwo,
+        boolean bowHitHealthFeedback,
         boolean allowSpectators,
         boolean spectatorTeammatesOnly,
         GoldenHead goldenHead
@@ -124,7 +130,8 @@ public record PluginConfig(
     public record Nametags(
         boolean enabled,
         String format,
-        boolean colorPlayerName
+        boolean colorPlayerName,
+        boolean showHealthBelowName
     ) {}
 
     public record Tablist(
@@ -141,7 +148,6 @@ public record PluginConfig(
         long updateIntervalTicks,
         int dangerEdgeDistance,
         String matchFormat,
-        String nocleanFormat,
         String queuedFormat,
         String spectatorFormat
     ) {}
@@ -252,11 +258,24 @@ public record PluginConfig(
             cfg.getBoolean("queue.friendly-fire", false)
         );
 
+        List<StarterItem> starterItems = new ArrayList<>();
+        for (String raw : cfg.getStringList("match.starter-items")) {
+            String[] parts = raw.split(":");
+            Material mat = Material.matchMaterial(parts[0].trim().toUpperCase(Locale.ROOT));
+            if (mat != null && !mat.isAir()) {
+                int amt = parts.length >= 2 ? Math.max(1, Math.min(64, (int) toLong(parts[1].trim(), 1L))) : 1;
+                starterItems.add(new StarterItem(mat, amt));
+            }
+        }
+
         var match = new Match(
             Math.max(0, cfg.getInt("match.grace-seconds", 600)),
+            Math.max(0, cfg.getInt("match.final-heal-seconds", 300)),
             Math.max(0, cfg.getInt("match.pvp-seconds", 900)),
             Math.max(3, cfg.getInt("match.end-delay-seconds", 12)),
             Math.max(0, cfg.getInt("match.reconnect-grace-seconds", 180)),
+            Math.max(0, cfg.getInt("match.combat-tag-seconds", 15)),
+            List.copyOf(starterItems),
             Math.max(16, cfg.getInt("match.scatter.min-distance", 100)),
             Math.max(10, cfg.getInt("match.scatter.margin-from-border", 40)),
             Math.max(1, cfg.getInt("match.scatter.batch-size", 6)),
@@ -299,6 +318,7 @@ public record PluginConfig(
             clamp(cfg.getDouble("rules.apple-drop-rate", 0.025), 0.0, 1.0),
             clamp(cfg.getDouble("rules.flint-drop-rate", 0.25), 0.0, 1.0),
             cfg.getBoolean("rules.nerf-strength-two", true),
+            cfg.getBoolean("rules.bow-hit-health-feedback", true),
             cfg.getBoolean("rules.allow-spectators", true),
             cfg.getBoolean("rules.spectator-teammates-only", false),
             goldenHead
@@ -343,7 +363,8 @@ public record PluginConfig(
         var nametags = new Nametags(
             cfg.getBoolean("nametags.enabled", true),
             cfg.getString("nametags.format", "<{color}>⚑ #{number}</{color}> "),
-            cfg.getBoolean("nametags.color-player-name", false)
+            cfg.getBoolean("nametags.color-player-name", false),
+            cfg.getBoolean("nametags.show-health-below-name", true)
         );
 
         var tablist = new Tablist(
@@ -360,7 +381,6 @@ public record PluginConfig(
             Math.max(5L, cfg.getLong("actionbar.update-interval-ticks", 10L)),
             Math.max(5, cfg.getInt("actionbar.danger-edge-distance", 30)),
             cfg.getString("actionbar.match-format", "<gold>{arrow} 0,0</gold> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"),
-            cfg.getString("actionbar.noclean-format", "<yellow>⛨ NoClean</yellow> <white>{noclean}s</white>  <dark_gray>│</dark_gray>  <gold>{arrow} 0,0</gold> <white>{center_dist}m</white>"),
             cfg.getString("actionbar.queued-format", "<gold>◆</gold> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>/uhc vote</white> <gray>for scenarios</gray>"),
             cfg.getString("actionbar.spectator-format", "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>")
         );
@@ -406,7 +426,16 @@ public record PluginConfig(
     }
 
     private static long toLong(Object value, long fallback) {
-        return value instanceof Number n ? n.longValue() : fallback;
+        if (value instanceof Number n) {
+            return n.longValue();
+        }
+        if (value instanceof String s) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return fallback;
     }
 
     private static double clamp(double value, double min, double max) {
