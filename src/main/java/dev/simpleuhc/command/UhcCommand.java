@@ -239,7 +239,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             String pos = String.format(Locale.ROOT, "%.2f %.2f %.2f", loc.getX(), loc.getY() + 2.35, loc.getZ());
             player.performCommand("holo create text " + holoId);
             player.performCommand("holo edit " + holoId + " teleport " + pos);
-            player.performCommand("holo edit " + holoId + " setline 1 <dark_red><bold>SIMPLE UHC</bold></dark_red> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
+            player.performCommand("holo edit " + holoId + " setline 1 <dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
             player.performCommand("holo edit " + holoId + " addline <green>◆ %uhc_players%/%uhc_max%</green> <dark_gray>│</dark_gray> <yellow>%uhc_status%</yellow>");
             player.performCommand("holo edit " + holoId + " addline <gray>Click to Queue</gray>");
             player.performCommand("holo edit " + holoId + " updateTextInterval 20");

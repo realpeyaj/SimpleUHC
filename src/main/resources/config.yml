@@ -131,7 +131,7 @@ tablist:
   enabled: true
   arena-only: true
   update-interval-ticks: 20
-  header: "\n<dark_red><bold>SIMPLE UHC</bold></dark_red> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
+  header: "\n<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
   footer: "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"
   player-format: "{tag}<white>{name}</white>  <red>{hp}♥</red>"
 
@@ -148,7 +148,7 @@ scoreboard:
   show-in-lobby-idle: false
   update-interval-ticks: 20
   hide-numbers: true
-  title: "<dark_red><bold>SIMPLE UHC</bold></dark_red>"
+  title: "<dark_red><bold>UHC</bold></dark_red>"
   lobby-lines:
     - ""
     - "<dark_red>◆</dark_red> <gray>Queue</gray> <white>{queue}/{max}</white>"

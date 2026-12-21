@@ -518,7 +518,7 @@ public final class MatchEngine {
         scatterImmunityUntilMillis = System.currentTimeMillis() + 5_000L;
         finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() >= cfg.match().graceSeconds();
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
-        showMatchTitle("<dark_red><bold>SIMPLE UHC</bold></dark_red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
+        showMatchTitle("<dark_red><bold>UHC</bold></dark_red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
         if (soloTestMatch) {
             for (UUID id : alive) {
