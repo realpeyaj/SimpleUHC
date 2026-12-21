@@ -300,7 +300,7 @@ public record PluginConfig(
         var match = new Match(
             Math.max(0, cfg.getInt("match.grace-seconds", 600)),
             Math.max(0, cfg.getInt("match.final-heal-seconds", 300)),
-            Math.max(0, cfg.getInt("match.pvp-seconds", 900)),
+            Math.max(0, cfg.getInt("match.pvp-seconds", 0)),
             Math.max(3, cfg.getInt("match.end-delay-seconds", 12)),
             Math.max(0, cfg.getInt("match.reconnect-grace-seconds", 180)),
             Math.max(0, cfg.getInt("match.combat-tag-seconds", 15)),

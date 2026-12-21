@@ -28,7 +28,8 @@ queue:
 match:
   grace-seconds: 600
   final-heal-seconds: 300
-  pvp-seconds: 900
+  # 0 = border starts shrinking immediately when Grace ends (PvP + shrink together).
+  pvp-seconds: 0
   end-delay-seconds: 12
   reconnect-grace-seconds: 180
   combat-tag-seconds: 15

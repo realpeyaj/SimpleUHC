@@ -370,15 +370,11 @@ public final class MatchEngine {
                     finalHealApplied = true;
                     applyFinalHeal();
                 }
-                phase = MatchPhase.PVP;
-                phaseRemainingSeconds = cfg.match().pvpSeconds();
-                broadcastMatch("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
-                showMatchTitle("<red><bold>PVP ENABLED</bold></red>", "<gray>Border shrinks in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
-                plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.PVP_ENABLED);
+                endGracePhase(cfg);
                 return phase;
             }
             case PVP -> {
-                enterMeetup(cfg);
+                enterMeetup(cfg, false);
                 return phase;
             }
             case MEETUP -> {
@@ -627,14 +623,22 @@ public final class MatchEngine {
             applyFinalHeal();
         }
         if (phaseRemainingSeconds <= 0) {
-            phase = MatchPhase.PVP;
-            phaseRemainingSeconds = cfg.match().pvpSeconds();
-            broadcastMatch("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
-            showMatchTitle("<red><bold>PVP ENABLED</bold></red>", "<gray>Border shrinks in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
-            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.PVP_ENABLED);
+            endGracePhase(cfg);
             return;
         }
         phaseRemainingSeconds--;
+    }
+
+    private void endGracePhase(PluginConfig cfg) {
+        if (cfg.match().pvpSeconds() <= 0) {
+            enterMeetup(cfg, true);
+            return;
+        }
+        phase = MatchPhase.PVP;
+        phaseRemainingSeconds = cfg.match().pvpSeconds();
+        broadcastMatch("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
+        showMatchTitle("<red><bold>PVP ENABLED</bold></red>", "<gray>Border shrinks in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
+        plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.PVP_ENABLED);
     }
 
     private void applyFinalHeal() {
@@ -657,13 +661,13 @@ public final class MatchEngine {
 
     private void tickPvp(PluginConfig cfg) {
         if (phaseRemainingSeconds <= 0) {
-            enterMeetup(cfg);
+            enterMeetup(cfg, false);
             return;
         }
         phaseRemainingSeconds--;
     }
 
-    private void enterMeetup(PluginConfig cfg) {
+    private void enterMeetup(PluginConfig cfg, boolean pvpJustEnabled) {
         phase = MatchPhase.MEETUP;
         borderStageIndex = 0;
         borderPaused = false;
@@ -671,10 +675,10 @@ public final class MatchEngine {
         if (cfg.worlds().netherEnabled() && cfg.worlds().evacuateNetherBeforeMeetup()) {
             evacuateNether();
         }
-        startBorderStage(cfg, 0);
+        startBorderStage(cfg, 0, pvpJustEnabled);
     }
 
-    private void startBorderStage(PluginConfig cfg, int index) {
+    private void startBorderStage(PluginConfig cfg, int index, boolean pvpJustEnabled) {
         List<PluginConfig.BorderStage> stages = cfg.border().stages();
         if (index >= stages.size() || matchWorlds == null) {
             phaseRemainingSeconds = 0;
@@ -699,12 +703,22 @@ public final class MatchEngine {
         // Native smooth interpolation across clients (ticks)
         border.changeSize(targetDiameter, stage.durationSeconds() * 20L);
 
-        broadcastMatch("match.border-shrinking", Map.of(
-            "radius", String.valueOf((int) Math.round(targetDiameter / 2.0)),
-            "duration", PluginConfig.formatDuration(stage.durationSeconds())
-        ));
-        showMatchTitle("<dark_red><bold>MEETUP</bold></dark_red>", "<gray>Border shrinking to</gray> <red>±" + Math.round(targetDiameter / 2.0) + "</red>");
-        plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.BORDER_SHRINK);
+        long targetRadius = Math.round(targetDiameter / 2.0);
+        if (pvpJustEnabled) {
+            broadcastMatch("match.pvp-enabled-shrinking", Map.of(
+                "radius", String.valueOf(targetRadius),
+                "duration", PluginConfig.formatDuration(stage.durationSeconds())
+            ));
+            showMatchTitle("<red><bold>PVP ENABLED</bold></red>", "<gray>Border shrinking to</gray> <red>±" + targetRadius + "</red>");
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.PVP_ENABLED);
+        } else {
+            broadcastMatch("match.border-shrinking", Map.of(
+                "radius", String.valueOf(targetRadius),
+                "duration", PluginConfig.formatDuration(stage.durationSeconds())
+            ));
+            showMatchTitle("<dark_red><bold>MEETUP</bold></dark_red>", "<gray>Border shrinking to</gray> <red>±" + targetRadius + "</red>");
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.BORDER_SHRINK);
+        }
     }
 
     private void tickMeetup(PluginConfig cfg) {
@@ -749,7 +763,7 @@ public final class MatchEngine {
         }
         int next = borderStageIndex + 1;
         if (next < stages.size()) {
-            startBorderStage(cfg, next);
+            startBorderStage(cfg, next, false);
         } else {
             borderStageIndex = stages.size();
             borderPaused = true;

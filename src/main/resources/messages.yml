@@ -23,6 +23,7 @@ match:
   started: "<green><bold>Match started!</bold></green> <gray>Grace period ends in</gray> <yellow>{grace}</yellow><gray>.</gray>"
   final-heal: "<green><bold>Final Heal</bold></green> <gray>applied! All players restored to full health.</gray>"
   pvp-enabled: "<red><bold>PvP is now enabled!</bold></red> <gray>Border shrinks in</gray> <yellow>{meetup}</yellow><gray>.</gray>"
+  pvp-enabled-shrinking: "<red><bold>PvP is now enabled!</bold></red> <gray>Border shrinking smoothly to</gray> <gold>±{radius}</gold> <gray>over</gray> <yellow>{duration}</yellow><gray>.</gray>"
   border-shrinking: "<red><bold>Border shrinking</bold></red> <gray>smoothly to</gray> <gold>±{radius}</gold> <gray>over</gray> <yellow>{duration}</yellow><gray>.</gray>"
   border-paused: "<yellow>Border paused at</yellow> <gold>±{radius}</gold> <gray>for</gray> <yellow>{duration}</yellow><gray>.</gray>"
   deathmatch-countdown: "<red>Deathmatch starts in</red> <gold>{seconds}s</gold><red>!</red>"
