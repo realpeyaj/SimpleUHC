@@ -103,11 +103,7 @@ public final class MatchEngine {
             tickerTask.cancel();
             tickerTask = null;
         }
-        MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
         this.matchWorlds = null;
-        if (worlds != null) {
-            worldManager.unloadAndDelete(worlds);
-        }
         clearMatchState();
     }
 

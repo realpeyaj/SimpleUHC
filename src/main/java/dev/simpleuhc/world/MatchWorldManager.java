@@ -191,11 +191,8 @@ public final class MatchWorldManager {
             active = standbyFuture;
             standbyFuture = null;
         }
-        if (active != null && active.isDone() && !active.isCompletedExceptionally()) {
-            MatchWorlds worlds = active.getNow(null);
-            if (worlds != null) {
-                unloadAndDelete(worlds);
-            }
+        if (active != null && !active.isDone()) {
+            active.cancel(false);
         }
     }
 
@@ -421,6 +418,10 @@ public final class MatchWorldManager {
     }
 
     private void attemptUnload(World world, String name, Path folder, int attempt, CompletableFuture<Boolean> future) {
+        if (!plugin.isEnabled()) {
+            future.complete(false);
+            return;
+        }
         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
             if (Bukkit.getWorld(name) == null) {
                 deleteAsync(folder, future);
@@ -433,7 +434,7 @@ public final class MatchWorldManager {
                 }
                 boolean retryable = result == WorldUnloadResult.FAIL_PLAYERS_PRESENT
                     || result == WorldUnloadResult.FAIL_PLAYERS_JOINING;
-                if (retryable && attempt < 4) {
+                if (retryable && attempt < 4 && plugin.isEnabled()) {
                     Bukkit.getGlobalRegionScheduler().runDelayed(
                         plugin,
                         retryTask -> attemptUnload(world, name, folder, attempt + 1, future),
@@ -457,6 +458,10 @@ public final class MatchWorldManager {
     }
 
     private void deleteAsync(Path folder, CompletableFuture<Boolean> future) {
+        if (!plugin.isEnabled()) {
+            future.complete(false);
+            return;
+        }
         Bukkit.getAsyncScheduler().runNow(plugin, task -> {
             boolean ok = deleteDirectoryQuietly(folder);
             future.complete(ok);
