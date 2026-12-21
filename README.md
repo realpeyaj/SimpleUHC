@@ -65,4 +65,4 @@ Every timer, border stage, pre-generation setting, scatter parameter, scenario d
 
 ## License
 
-[MIT](LICENSE)
+[AGPL-3.0](LICENSE)
