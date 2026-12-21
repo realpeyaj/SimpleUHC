@@ -802,7 +802,7 @@ public final class MatchEngine {
             for (int i = 0; i < survivors.size(); i++) {
                 Player p = Bukkit.getPlayer(survivors.get(i));
                 if (p != null && p.isOnline()) {
-                    p.teleportAsync(spawns.get(i));
+                    deathmatchArena.resolveArenaSpawn(spawns.get(i)).thenAccept(p::teleportAsync);
                 }
             }
             Location specLoc = center.clone().add(0.0, 10.0, 0.0);
@@ -905,6 +905,18 @@ public final class MatchEngine {
             return false;
         }
         removeFromQueueQuietly(id);
+        if (isCustomDeathmatchActive()) {
+            Location center = deathmatchArena.getArenaCenter(cfg);
+            if (center != null) {
+                player.teleportAsync(center.clone().add(0, 10, 0)).thenAccept(ok -> {
+                    if (Boolean.TRUE.equals(ok)) {
+                        makeSpectator(player);
+                        plugin.messages().send(player, "match.spectating-joined");
+                    }
+                });
+                return true;
+            }
+        }
         worldManager.resolveSafeSurface(worlds.overworld(), 0, 0).thenAccept(loc ->
             player.teleportAsync(loc.clone().add(0, 12, 0)).thenAccept(ok -> {
                 if (Boolean.TRUE.equals(ok)) {

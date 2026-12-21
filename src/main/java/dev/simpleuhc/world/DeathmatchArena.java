@@ -144,6 +144,46 @@ public final class DeathmatchArena {
     }
 
     /**
+     * Adjusts a ring spawn inside its owning region so players never land inside arena terrain
+     * or floating over a drop, while staying beneath any arena roof.
+     */
+    public java.util.concurrent.CompletableFuture<Location> resolveArenaSpawn(Location raw) {
+        java.util.concurrent.CompletableFuture<Location> future = new java.util.concurrent.CompletableFuture<>();
+        World world = raw.getWorld();
+        if (world == null || !plugin.isEnabled()) {
+            future.complete(raw);
+            return future;
+        }
+        int bx = raw.getBlockX();
+        int bz = raw.getBlockZ();
+        world.getChunkAtAsync(bx >> 4, bz >> 4, true).whenComplete((chunk, err) -> {
+            if (err != null || !plugin.isEnabled()) {
+                future.complete(raw);
+                return;
+            }
+            Bukkit.getRegionScheduler().run(plugin, world, bx >> 4, bz >> 4, task -> {
+                int y = raw.getBlockY();
+                // Nudge up if obstructed (capped at +10 so roofed arenas stay indoors)
+                for (int up = 0; up < 10; up++) {
+                    if (world.getBlockAt(bx, y, bz).isPassable() && world.getBlockAt(bx, y + 1, bz).isPassable()) {
+                        break;
+                    }
+                    y++;
+                }
+                // Drop down onto solid floor if spawning in mid-air
+                for (int down = 0; down < 10 && y > world.getMinHeight() + 1; down++) {
+                    if (!world.getBlockAt(bx, y - 1, bz).isPassable()) {
+                        break;
+                    }
+                    y--;
+                }
+                future.complete(new Location(world, raw.getX(), y, raw.getZ(), raw.getYaw(), 0.0f));
+            });
+        });
+        return future;
+    }
+
+    /**
      * Configures the custom arena's border for Deathmatch and starts its smooth shrink.
      */
     public void configureBorderForDeathmatch(Location center, PluginConfig config) {
