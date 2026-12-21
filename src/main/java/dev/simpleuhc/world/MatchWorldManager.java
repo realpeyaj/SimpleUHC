@@ -28,7 +28,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
 import java.util.stream.Stream;
@@ -40,11 +42,18 @@ public final class MatchWorldManager {
 
     public record MatchWorlds(World overworld, World nether) {}
 
+    private static final class GenerationHandle {
+        final CompletableFuture<MatchWorlds> future = new CompletableFuture<>();
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AtomicReference<World> overworld = new AtomicReference<>();
+        final AtomicReference<World> nether = new AtomicReference<>();
+    }
+
     private final JavaPlugin plugin;
     private final AtomicInteger worldSequence = new AtomicInteger(1);
     private final Random random = new Random();
     private final Object standbyLock = new Object();
-    private CompletableFuture<MatchWorlds> standbyFuture;
+    private GenerationHandle standbyHandle;
     private volatile Location customLobbySpawn;
 
     public MatchWorldManager(JavaPlugin plugin) {
@@ -140,11 +149,11 @@ public final class MatchWorldManager {
             return;
         }
         synchronized (standbyLock) {
-            if (standbyFuture != null && !standbyFuture.isCompletedExceptionally()) {
+            if (isUsable(standbyHandle)) {
                 return;
             }
             plugin.getLogger().info("Pre-warming standby match world in background...");
-            standbyFuture = createAndPregen(config, pct -> {
+            standbyHandle = startGeneration(config, pct -> {
                 if (pct == 100) {
                     plugin.getLogger().info("Standby match world ready.");
                 }
@@ -153,31 +162,66 @@ public final class MatchWorldManager {
     }
 
     /**
-     * Claims the pre-warmed standby world if available (or joins its in-progress pre-gen),
-     * falling back to on-demand creation if standby pre-warming is disabled.
+     * Returns the single standby world future (creating one if idle). Ownership stays in the
+     * standby slot until {@link #consumeStandby(MatchWorlds)} is called so aborting PREPARING
+     * never spawns a second concurrent world.
      */
     public CompletableFuture<MatchWorlds> acquireMatchWorlds(PluginConfig config, IntConsumer onProgressPercent) {
         synchronized (standbyLock) {
-            if (standbyFuture != null && !standbyFuture.isCompletedExceptionally()) {
-                CompletableFuture<MatchWorlds> claimed = standbyFuture;
-                standbyFuture = null;
-                return claimed;
+            if (isUsable(standbyHandle)) {
+                return standbyHandle.future;
             }
-            standbyFuture = null;
+            standbyHandle = startGeneration(config, onProgressPercent);
+            return standbyHandle.future;
         }
-        return createAndPregen(config, onProgressPercent);
+    }
+
+    public void consumeStandby(MatchWorlds worlds) {
+        synchronized (standbyLock) {
+            if (standbyHandle != null && standbyHandle.future.isDone()
+                && !standbyHandle.future.isCompletedExceptionally()
+                && standbyHandle.future.getNow(null) == worlds) {
+                standbyHandle = null;
+            }
+        }
+    }
+
+    public void cancelStandbyIfDisabled(PluginConfig config) {
+        if (config.worlds().prewarmStandby()) {
+            return;
+        }
+        GenerationHandle active;
+        synchronized (standbyLock) {
+            active = standbyHandle;
+            standbyHandle = null;
+        }
+        if (active != null) {
+            active.cancelled.set(true);
+            active.future.cancel(false);
+            unloadHandleWorlds(active);
+        }
+    }
+
+    public void activateForMatch(MatchWorlds worlds) {
+        if (worlds == null || !plugin.isEnabled()) {
+            return;
+        }
+        worlds.overworld().setGameRule(GameRules.SPAWN_MOBS, true);
+        if (worlds.nether() != null) {
+            worlds.nether().setGameRule(GameRules.SPAWN_MOBS, true);
+        }
     }
 
     public boolean isStandbyReady() {
         synchronized (standbyLock) {
-            return standbyFuture != null && standbyFuture.isDone() && !standbyFuture.isCompletedExceptionally();
+            return isUsable(standbyHandle) && standbyHandle.future.isDone();
         }
     }
 
     public void forcePrewarmStandby(PluginConfig config) {
         synchronized (standbyLock) {
-            if (standbyFuture != null && standbyFuture.isCompletedExceptionally()) {
-                standbyFuture = null;
+            if (standbyHandle != null && !isUsable(standbyHandle)) {
+                standbyHandle = null;
             }
         }
         prewarmStandby(config);
@@ -185,44 +229,73 @@ public final class MatchWorldManager {
 
     public String standbyStatus() {
         synchronized (standbyLock) {
-            if (standbyFuture == null) {
+            if (standbyHandle == null || standbyHandle.cancelled.get()) {
                 return "Idle";
             }
-            if (standbyFuture.isCompletedExceptionally()) {
+            if (standbyHandle.future.isCompletedExceptionally()) {
                 return "Failed";
             }
-            return standbyFuture.isDone() ? "Ready" : "Warming";
+            return standbyHandle.future.isDone() ? "Ready" : "Warming";
         }
     }
 
     public void shutdownStandby() {
-        CompletableFuture<MatchWorlds> active;
+        GenerationHandle active;
         synchronized (standbyLock) {
-            active = standbyFuture;
-            standbyFuture = null;
+            active = standbyHandle;
+            standbyHandle = null;
         }
-        if (active != null && !active.isDone()) {
-            active.cancel(false);
+        if (active != null) {
+            active.cancelled.set(true);
+            active.future.cancel(false);
         }
     }
 
-    /**
-     * Creates an ephemeral match world (and optional nether) on the global region thread,
-     * validates the 0,0 center biome, configures UHC gamerules/border, and pre-generates chunks asynchronously.
-     */
-    public CompletableFuture<MatchWorlds> createAndPregen(PluginConfig config, IntConsumer onProgressPercent) {
-        CompletableFuture<MatchWorlds> future = new CompletableFuture<>();
-        createWithSeedFilter(config, 1, future, onProgressPercent);
-        return future;
+    private boolean isUsable(GenerationHandle handle) {
+        return handle != null && !handle.cancelled.get() && !handle.future.isCompletedExceptionally();
+    }
+
+    private GenerationHandle startGeneration(PluginConfig config, IntConsumer onProgressPercent) {
+        GenerationHandle handle = new GenerationHandle();
+        handle.future.whenComplete((w, err) -> {
+            if (err != null) {
+                synchronized (standbyLock) {
+                    if (standbyHandle == handle) {
+                        standbyHandle = null;
+                    }
+                }
+            }
+        });
+        createWithSeedFilter(config, 1, handle, onProgressPercent);
+        return handle;
+    }
+
+    private void unloadHandleWorlds(GenerationHandle handle) {
+        World ow = handle.overworld.getAndSet(null);
+        World n = handle.nether.getAndSet(null);
+        if (ow != null) {
+            unloadAndDelete(ow);
+        }
+        if (n != null) {
+            unloadAndDelete(n);
+        }
     }
 
     private void createWithSeedFilter(
         PluginConfig config,
         int attempt,
-        CompletableFuture<MatchWorlds> future,
+        GenerationHandle handle,
         IntConsumer onProgressPercent
     ) {
+        if (handle.cancelled.get() || !plugin.isEnabled()) {
+            handle.future.cancel(false);
+            return;
+        }
         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            if (handle.cancelled.get() || !plugin.isEnabled()) {
+                handle.future.cancel(false);
+                return;
+            }
             String baseName = nextWorldName(config.worlds().matchWorldPrefix());
             long seed = random.nextLong();
 
@@ -233,29 +306,47 @@ public final class MatchWorldManager {
                     .seed(seed)
             );
             if (overworld == null) {
-                future.completeExceptionally(new IllegalStateException("Canvas createWorld returned null for " + baseName));
+                handle.future.completeExceptionally(new IllegalStateException("Canvas createWorld returned null for " + baseName));
+                return;
+            }
+            handle.overworld.set(overworld);
+            if (handle.cancelled.get() || !plugin.isEnabled()) {
+                unloadHandleWorlds(handle);
                 return;
             }
 
             // Validate center biome asynchronously without blocking the global tick thread
             overworld.getChunkAtAsync(0, 0, true).whenComplete((chunk, err) -> {
+                if (handle.cancelled.get() || !plugin.isEnabled()) {
+                    unloadHandleWorlds(handle);
+                    return;
+                }
                 if (err != null) {
-                    unloadAndDelete(overworld);
-                    future.completeExceptionally(err);
+                    unloadHandleWorlds(handle);
+                    handle.future.completeExceptionally(err);
                     return;
                 }
                 Bukkit.getRegionScheduler().run(plugin, overworld, 0, 0, regionTask -> {
+                    if (handle.cancelled.get() || !plugin.isEnabled()) {
+                        unloadHandleWorlds(handle);
+                        return;
+                    }
                     Biome centerBiome = overworld.getBiome(0, overworld.getHighestBlockYAt(0, 0), 0);
                     boolean badCenter = isRejectedBiome(centerBiome, config.worlds().rejectedCenterBiomes());
 
                     if (badCenter && attempt < config.worlds().maxSeedAttempts()) {
                         plugin.getLogger().info("Rejected seed " + seed + " (center biome: " + centerBiome.key().asString() + "), retrying...");
+                        handle.overworld.compareAndSet(overworld, null);
                         unloadAndDelete(overworld);
-                        createWithSeedFilter(config, attempt + 1, future, onProgressPercent);
+                        createWithSeedFilter(config, attempt + 1, handle, onProgressPercent);
                         return;
                     }
 
                     Bukkit.getGlobalRegionScheduler().run(plugin, setupTask -> {
+                        if (handle.cancelled.get() || !plugin.isEnabled()) {
+                            unloadHandleWorlds(handle);
+                            return;
+                        }
                         configureMatchWorld(overworld, config, false);
 
                         World nether = null;
@@ -266,17 +357,21 @@ public final class MatchWorldManager {
                                     .seed(seed)
                             );
                             if (nether != null) {
+                                handle.nether.set(nether);
                                 configureMatchWorld(nether, config, true);
                             }
                         }
 
                         MatchWorlds worlds = new MatchWorlds(overworld, nether);
-                        pregenerateChunks(overworld, config, onProgressPercent)
+                        pregenerateChunks(overworld, config, handle, onProgressPercent)
                             .whenComplete((ignored, pregenErr) -> {
-                                if (pregenErr != null) {
-                                    future.completeExceptionally(pregenErr);
+                                if (handle.cancelled.get()) {
+                                    unloadHandleWorlds(handle);
+                                } else if (pregenErr != null) {
+                                    unloadHandleWorlds(handle);
+                                    handle.future.completeExceptionally(pregenErr);
                                 } else {
-                                    future.complete(worlds);
+                                    handle.future.complete(worlds);
                                 }
                             });
                     });
@@ -286,7 +381,9 @@ public final class MatchWorldManager {
     }
 
     private void configureMatchWorld(World world, PluginConfig config, boolean nether) {
-        world.setAutoSave(false);
+        // Keep autoSave enabled so Moonrise flushes pre-generated chunks & entity slices to disk
+        // when unloaded instead of discarding chunks and pinning worldgen entities in RAM.
+        world.setAutoSave(true);
         world.setDifficulty(Difficulty.HARD);
         world.setTime(1000L);
         world.setStorm(false);
@@ -296,6 +393,11 @@ public final class MatchWorldManager {
         world.setGameRule(GameRules.LOCATOR_BAR, false);
         world.setGameRule(GameRules.IMMEDIATE_RESPAWN, true);
         world.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
+        world.setGameRule(GameRules.SPAWN_MOBS, false);
+        world.setGameRule(GameRules.SPAWN_PATROLS, false);
+        world.setGameRule(GameRules.SPAWN_WANDERING_TRADERS, false);
+        world.setGameRule(GameRules.SPAWN_PHANTOMS, false);
+        world.setGameRule(GameRules.SPECTATORS_GENERATE_CHUNKS, false);
 
         WorldBorder border = world.getWorldBorder();
         border.reset();
@@ -308,7 +410,12 @@ public final class MatchWorldManager {
         border.setWarningTimeTicks(config.border().warningTime() * 20);
     }
 
-    private CompletableFuture<Void> pregenerateChunks(World world, PluginConfig config, IntConsumer onProgressPercent) {
+    private CompletableFuture<Void> pregenerateChunks(
+        World world,
+        PluginConfig config,
+        GenerationHandle handle,
+        IntConsumer onProgressPercent
+    ) {
         int chunkRadius = Math.max(2, config.worlds().pregenRadiusBlocks() >> 4);
         Deque<long[]> queue = new ArrayDeque<>();
         for (int cx = -chunkRadius; cx <= chunkRadius; cx++) {
@@ -331,8 +438,9 @@ public final class MatchWorldManager {
         String worldName = world.getName();
 
         Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
-            if (done.isDone()) {
+            if (done.isDone() || handle.cancelled.get()) {
                 task.cancel();
+                done.cancel(false);
                 return;
             }
             if (!plugin.isEnabled() || Bukkit.getWorld(worldName) == null) {
@@ -352,8 +460,7 @@ public final class MatchWorldManager {
                 inFlight.incrementAndGet();
                 world.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
                     inFlight.decrementAndGet();
-                    // Release chunk back to disk so pre-gen never pins thousands of chunks in RAM
-                    if (chunk != null && plugin.isEnabled() && Bukkit.getWorld(worldName) != null) {
+                    if (chunk != null && !handle.cancelled.get() && plugin.isEnabled() && Bukkit.getWorld(worldName) != null) {
                         Bukkit.getRegionScheduler().run(plugin, world, cx, cz, t -> world.unloadChunkRequest(cx, cz));
                     }
                     int now = completed.incrementAndGet();

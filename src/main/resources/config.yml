@@ -3,7 +3,7 @@ worlds:
   match-world-prefix: uhc_match_
   prewarm-standby: true
   pregen-radius-blocks: 750
-  pregen-chunks-per-batch: 6
+  pregen-chunks-per-batch: 4
   pregen-batch-interval-ticks: 2
   max-seed-attempts: 8
   rejected-center-biomes:

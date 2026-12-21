@@ -291,20 +291,21 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 player.performCommand("holo remove " + holoId);
             }
             player.performCommand("npc create " + id);
+            player.performCommand("npc center " + id);
+            player.performCommand("npc skin " + id + " @mirror");
             player.performCommand("npc displayName " + id + " <empty>");
             player.performCommand("npc turnToPlayer " + id + " true");
             player.performCommand("npc action " + id + " any_click add player_command uhc toggle");
 
             if (pm.isPluginEnabled("FancyHolograms")) {
-                var loc = player.getLocation();
-                String pos = String.format(Locale.ROOT, "%.2f %.2f %.2f", loc.getX(), loc.getY() + 2.35, loc.getZ());
                 player.performCommand("holo create text " + holoId);
-                player.performCommand("holo edit " + holoId + " teleport " + pos);
+                player.performCommand("holo edit " + holoId + " linkWithNpc " + id);
                 player.performCommand("holo edit " + holoId + " setline 1 <dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
                 player.performCommand("holo edit " + holoId + " addline <green>◆ %uhc_players%/%uhc_max%</green> <dark_gray>│</dark_gray> <yellow>%uhc_status%</yellow>");
                 player.performCommand("holo edit " + holoId + " addline <gray>Click to Queue</gray>");
                 player.performCommand("holo edit " + holoId + " updateTextInterval 20");
                 player.performCommand("holo edit " + holoId + " background transparent");
+                player.performCommand("holo edit " + holoId + " textshadow true");
             }
             player.sendMessage(msg.parse("<green>Created UHC NPC</green> <gold>" + id + "</gold> <gray>(set skin: /npc skin " + id + " <skin>).</gray>"));
             return;
@@ -318,6 +319,10 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length >= 2 && args[1].equalsIgnoreCase("prewarm")) {
+            if (matchEngine.phase() != MatchPhase.LOBBY) {
+                sender.sendMessage(msg.parse("<red>Cannot pre-warm while a match is active.</red>"));
+                return;
+            }
             plugin.worldManager().forcePrewarmStandby(plugin.pluginConfig());
             sender.sendMessage(msg.parse("<green>Standby world pre-warm triggered.</green>"));
             return;

@@ -35,6 +35,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Region-safe UHC state machine executed on Folia/Canvas's GlobalRegionScheduler.
@@ -57,10 +58,14 @@ public final class MatchEngine {
     private final Set<UUID> spectators = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
     private final Map<UUID, String> participantNames = new ConcurrentHashMap<>();
+    private static final long QUEUE_COOLDOWN_MS = 1_500L;
+
     private final Map<UUID, CombatTag> combatTags = new ConcurrentHashMap<>();
     private final Map<UUID, Location> deathLocations = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> queueCooldowns = new ConcurrentHashMap<>();
 
     private final AtomicBoolean cleaningUp = new AtomicBoolean(false);
+    private final AtomicLong preparationToken = new AtomicLong(0L);
     private volatile MatchPhase phase = MatchPhase.LOBBY;
     private volatile MatchWorldManager.MatchWorlds matchWorlds;
     private volatile int lobbyCountdown = -1;
@@ -206,6 +211,16 @@ public final class MatchEngine {
         return displayedBorderDiameter;
     }
 
+    private boolean isOnQueueCooldown(UUID uuid) {
+        long now = System.currentTimeMillis();
+        Long until = queueCooldowns.get(uuid);
+        if (until != null && now < until) {
+            return true;
+        }
+        queueCooldowns.put(uuid, now + QUEUE_COOLDOWN_MS);
+        return false;
+    }
+
     public boolean joinQueue(Player player) {
         PluginConfig cfg = plugin.pluginConfig();
         Messages msg = plugin.messages();
@@ -215,6 +230,9 @@ public final class MatchEngine {
         }
         if (queue.contains(player.getUniqueId())) {
             msg.send(player, "queue.already-in");
+            return false;
+        }
+        if (isOnQueueCooldown(player.getUniqueId())) {
             return false;
         }
         if (queue.size() >= cfg.queue().maxPlayers()) {
@@ -235,11 +253,16 @@ public final class MatchEngine {
         Messages msg = plugin.messages();
         UUID id = player.getUniqueId();
 
-        if (queue.remove(id)) {
-            plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
-            msg.send(player, "queue.left");
-            evaluateCountdown();
-            return true;
+        if (queue.contains(id)) {
+            if (isOnQueueCooldown(id)) {
+                return false;
+            }
+            if (queue.remove(id)) {
+                plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
+                msg.send(player, "queue.left");
+                evaluateCountdown();
+                return true;
+            }
         }
 
         if (spectators.remove(id)) {
@@ -447,6 +470,7 @@ public final class MatchEngine {
 
     private void beginMatchPreparation() {
         PluginConfig cfg = plugin.pluginConfig();
+        long token = preparationToken.incrementAndGet();
         phase = MatchPhase.PREPARING;
         lobbyCountdown = -1;
         displayedBorderDiameter = cfg.border().initialDiameter();
@@ -462,18 +486,25 @@ public final class MatchEngine {
             }
         }).whenComplete((worlds, err) -> {
             if (err != null) {
+                if (preparationToken.get() != token) {
+                    return;
+                }
                 plugin.getLogger().severe("Failed to prepare match world: " + err.getMessage());
                 Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (preparationToken.get() != token || phase != MatchPhase.PREPARING) {
+                        return;
+                    }
                     phase = MatchPhase.LOBBY;
                     evaluateCountdown();
                 });
                 return;
             }
             Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                if (phase != MatchPhase.PREPARING) {
-                    worldManager.unloadAndDelete(worlds);
+                if (phase != MatchPhase.PREPARING || preparationToken.get() != token) {
                     return;
                 }
+                worldManager.consumeStandby(worlds);
+                worldManager.activateForMatch(worlds);
                 this.matchWorlds = worlds;
                 broadcastQueue("match.world-ready", Map.of());
                 beginScatter(worlds.overworld());
@@ -931,6 +962,7 @@ public final class MatchEngine {
 
     public void handleDisconnect(Player player) {
         UUID id = player.getUniqueId();
+        queueCooldowns.remove(id);
         removeFromQueueQuietly(id);
         if (!alive.contains(id) || !phase.isActiveMatch()) {
             return;
@@ -1061,10 +1093,14 @@ public final class MatchEngine {
         if (!cleaningUp.compareAndSet(false, true)) {
             return;
         }
+        preparationToken.incrementAndGet();
         boolean restoreCustomArena = this.deathmatchUsedCustomArena;
         MatchWorldManager.MatchWorlds oldWorlds = this.matchWorlds;
         this.matchWorlds = null;
         clearMatchState();
+        if (oldWorlds == null) {
+            worldManager.cancelStandbyIfDisabled(plugin.pluginConfig());
+        }
 
         List<CompletableFuture<Boolean>> teleports = new ArrayList<>();
         if (oldWorlds != null || restoreCustomArena) {
@@ -1100,7 +1136,11 @@ public final class MatchEngine {
                 // Allow GC/off-heap buffers from the unloaded world to settle before pre-warming next slot
                 Bukkit.getGlobalRegionScheduler().runDelayed(
                     plugin,
-                    warmTask -> worldManager.prewarmStandby(plugin.pluginConfig()),
+                    warmTask -> {
+                        if (phase == MatchPhase.LOBBY && matchWorlds == null) {
+                            worldManager.prewarmStandby(plugin.pluginConfig());
+                        }
+                    },
                     200L
                 );
                 evaluateCountdown();
