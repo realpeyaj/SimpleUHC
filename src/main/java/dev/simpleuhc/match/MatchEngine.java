@@ -211,6 +211,12 @@ public final class MatchEngine {
         return currentBorderDiameter() / 2.0;
     }
 
+    public void syncLobbyBorderDisplay() {
+        if (phase == MatchPhase.LOBBY) {
+            this.displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+        }
+    }
+
     public double currentBorderDiameter() {
         if ((phase == MatchPhase.MEETUP || phase == MatchPhase.DEATHMATCH) && !borderPaused && borderLerpDurationMillis > 0L) {
             double progress = Math.min(1.0, Math.max(0.0,
@@ -695,11 +701,26 @@ public final class MatchEngine {
             return;
         }
 
-        PluginConfig.BorderStage stage = stages.get(index);
         World overworld = matchWorlds.overworld();
         WorldBorder border = overworld.getWorldBorder();
         double currentDiameter = border.getSize();
-        double targetDiameter = Math.min(currentDiameter, stage.targetDiameter());
+        // Skip stages wider than or equal to the current border (e.g. smaller /uhc size presets)
+        while (index < stages.size() && stages.get(index).targetDiameter() >= currentDiameter) {
+            index++;
+        }
+        if (index >= stages.size()) {
+            borderStageIndex = stages.size();
+            borderPaused = true;
+            if (cfg.deathmatch().enabled()) {
+                waitingForDeathmatch = true;
+                phaseRemainingSeconds = cfg.deathmatch().delayAfterBorderSeconds();
+                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
+            }
+            return;
+        }
+
+        PluginConfig.BorderStage stage = stages.get(index);
+        double targetDiameter = stage.targetDiameter();
 
         borderPaused = false;
         borderStageIndex = index;

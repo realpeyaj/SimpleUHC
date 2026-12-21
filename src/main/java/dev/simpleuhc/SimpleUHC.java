@@ -49,6 +49,7 @@ public final class SimpleUHC extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        mergeMissingConfigDefaults();
         this.pluginConfig = PluginConfig.load(getConfig());
         this.messages = new Messages(this);
 
@@ -123,6 +124,7 @@ public final class SimpleUHC extends JavaPlugin {
 
     public void reloadPlugin() {
         reloadConfig();
+        mergeMissingConfigDefaults();
         this.pluginConfig = PluginConfig.load(getConfig());
         this.messages.reload();
         this.worldManager.invalidateLobbyCache();
@@ -130,6 +132,7 @@ public final class SimpleUHC extends JavaPlugin {
         this.goldenHeadRecipe.register(pluginConfig.rules().goldenHead(), messages);
         if (matchEngine.phase() == dev.simpleuhc.match.MatchPhase.LOBBY) {
             this.scenarioManager.resetToDefaults(pluginConfig);
+            this.matchEngine.syncLobbyBorderDisplay();
             this.worldManager.prewarmStandby(pluginConfig);
         }
         this.scoreboardService.reattachAll();
@@ -162,6 +165,24 @@ public final class SimpleUHC extends JavaPlugin {
 
     public SoundEffects sounds() {
         return soundEffects;
+    }
+
+    private void mergeMissingConfigDefaults() {
+        var cfg = getConfig();
+        var defaults = cfg.getDefaults();
+        if (defaults == null) {
+            return;
+        }
+        boolean missing = false;
+        for (String key : defaults.getKeys(true)) {
+            if (!defaults.isConfigurationSection(key) && !cfg.isSet(key)) {
+                cfg.set(key, defaults.get(key));
+                missing = true;
+            }
+        }
+        if (missing) {
+            saveConfig();
+        }
     }
 
     private void registerCommand(String name, Object handler) {

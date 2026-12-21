@@ -26,8 +26,9 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "start", "stop", "skip", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "start", "stop", "skip", "size", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
     );
+    private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000");
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
@@ -50,7 +51,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         Messages msg = plugin.messages();
         if (args.length == 0) {
-            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|start|stop|skip|npc|debug></gray>"));
+            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|start|stop|skip|size|npc|debug></gray>"));
             return true;
         }
 
@@ -110,6 +111,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     msg.send(sender, "match.phase-skipped", Map.of("phase", next.label()));
                 }
             }
+            case "size" -> handleSize(sender, args, msg);
             case "scenarios" -> handleScenarios(sender, args, msg);
             case "stats" -> handleStats(sender, args, msg);
             case "top" -> handleTop(sender, msg);
@@ -168,6 +170,58 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     "min", String.valueOf(plugin.pluginConfig().queue().minPlayers())
                 ));
             }
+        }
+    }
+
+    private void handleSize(CommandSender sender, String[] args, Messages msg) {
+        if (!sender.hasPermission("simpleuhc.host")) {
+            msg.send(sender, "general.no-permission");
+            return;
+        }
+        PluginConfig cfg = plugin.pluginConfig();
+        if (args.length < 2) {
+            int radius = (int) Math.round(cfg.border().initialDiameter() / 2.0);
+            sender.sendMessage(msg.parse(
+                "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Current size:</gray> <white>±" + radius
+                    + "</white> <dark_gray>(</dark_gray><gray>pre-gen ±" + cfg.worlds().pregenRadiusBlocks()
+                    + "</gray><dark_gray>)</dark_gray> <gray>— Usage: /uhc size <350x350|500x500|750x750|radius> [pregen]</gray>"
+            ));
+            return;
+        }
+        int radius = parseRadiusArg(args[1]);
+        if (radius < 128 || radius > 2500) {
+            sender.sendMessage(msg.parse("<red>Invalid size.</red> <gray>Use a radius between 128 and 2500 (e.g. 350x350, 500x500, 750x750).</gray>"));
+            return;
+        }
+        int pregen = args.length >= 3 ? parseRadiusArg(args[2]) : Math.min(radius, 500);
+        if (pregen < 128 || pregen > radius) {
+            pregen = Math.min(radius, Math.max(128, pregen));
+        }
+
+        var raw = plugin.getConfig();
+        raw.set("border.initial-diameter", radius * 2.0);
+        raw.set("worlds.pregen-radius-blocks", pregen);
+        plugin.saveConfig();
+        plugin.reloadPlugin();
+        plugin.worldManager().updateStandbyBorder(plugin.pluginConfig());
+
+        sender.sendMessage(msg.parse(
+            "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <green>World size set to</green> <white>±" + radius
+                + "</white> <dark_gray>(</dark_gray><gray>" + (radius * 2) + "×" + (radius * 2)
+                + ", pre-gen ±" + pregen + "</gray><dark_gray>).</dark_gray>"
+        ));
+    }
+
+    private static int parseRadiusArg(String raw) {
+        String clean = raw.trim().toLowerCase(Locale.ROOT);
+        int xIdx = clean.indexOf('x');
+        if (xIdx > 0) {
+            clean = clean.substring(0, xIdx);
+        }
+        try {
+            return Integer.parseInt(clean);
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 
@@ -354,6 +408,10 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("start")) {
             return List.of("force");
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("size")) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return SIZE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
             return List.of("create", "remove");

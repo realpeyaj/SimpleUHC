@@ -231,6 +231,26 @@ public final class MatchWorldManager {
         }
     }
 
+    public void updateStandbyBorder(PluginConfig config) {
+        GenerationHandle handle;
+        synchronized (standbyLock) {
+            handle = standbyHandle;
+        }
+        if (handle == null || handle.cancelled.get() || !plugin.isEnabled()) {
+            return;
+        }
+        World overworld = handle.overworld.get();
+        World nether = handle.nether.get();
+        if (overworld != null) {
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                overworld.getWorldBorder().setSize(config.border().initialDiameter());
+                if (nether != null) {
+                    nether.getWorldBorder().setSize(Math.max(100.0, config.border().initialDiameter() / 4.0));
+                }
+            });
+        }
+    }
+
     public boolean isStandbyReady() {
         synchronized (standbyLock) {
             return isUsable(standbyHandle) && standbyHandle.future.isDone();
