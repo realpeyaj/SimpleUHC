@@ -113,6 +113,13 @@ public final class SqliteStatsStore implements StatsStore {
     }
 
     @Override
+    public CompletableFuture<Void> reset(UUID uuid, String name) {
+        PlayerStats fresh = PlayerStats.initial(uuid, name, startingElo);
+        cache.put(uuid, fresh);
+        return flush(uuid);
+    }
+
+    @Override
     public CompletableFuture<Void> flush(UUID uuid) {
         PlayerStats snapshot = cache.get(uuid);
         if (snapshot == null) {

@@ -7,6 +7,7 @@ public enum MatchPhase {
     GRACE("Grace"),
     PVP("PvP"),
     MEETUP("Meetup"),
+    DEATHMATCH("Deathmatch"),
     ENDED("Ended");
 
     private final String label;
@@ -20,6 +21,6 @@ public enum MatchPhase {
     }
 
     public boolean isActiveMatch() {
-        return this == SCATTERING || this == GRACE || this == PVP || this == MEETUP;
+        return this == SCATTERING || this == GRACE || this == PVP || this == MEETUP || this == DEATHMATCH;
     }
 }

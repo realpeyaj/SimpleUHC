@@ -69,6 +69,18 @@ border:
       duration-seconds: 180
       pause-seconds: 0
 
+deathmatch:
+  enabled: true
+  # WORLD = teleport to custom arena set via /uhc setdeathmatch (falls back to SURFACE if unset)
+  # SURFACE = teleport survivors to a ring around 0,0 in the match world
+  mode: WORLD
+  world: ""
+  delay-after-border-seconds: 90
+  spawn-radius: 26.0
+  initial-diameter: 80.0
+  final-diameter: 16.0
+  shrink-duration-seconds: 90
+
 rules:
   natural-regeneration: false
   apple-drop-rate: 0.025
@@ -178,6 +190,7 @@ sounds:
   final-heal: "block.amethyst_block.chime:0.65:1.15, block.amethyst_block.chime:0.7:1.5@3"
   pvp-enabled: "item.goat_horn.sound.5:0.8:1.0"
   border-shrink: "item.goat_horn.sound.0:0.7:0.95"
+  deathmatch: "item.goat_horn.sound.4:0.8:1.0, block.note_block.bell:0.6:0.9@4"
   kill: "entity.experience_orb.pickup:0.75:1.4, entity.experience_orb.pickup:0.8:1.85@2"
   elimination: "block.note_block.bass:0.5:0.75, block.note_block.bass:0.45:0.55@3"
   victory: "item.goat_horn.sound.1:0.8:1.05, block.note_block.chime:0.65:1.5@4"

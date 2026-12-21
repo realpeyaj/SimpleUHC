@@ -14,6 +14,8 @@ public interface StatsStore extends AutoCloseable {
 
     void update(PlayerStats stats);
 
+    CompletableFuture<Void> reset(UUID uuid, String name);
+
     CompletableFuture<Void> flush(UUID uuid);
 
     CompletableFuture<List<PlayerStats>> topByElo(int limit);

@@ -40,6 +40,11 @@ final class SqliteStatsStoreTest {
             PlayerStats reloaded = reopened.load(p1, "Alice").join();
             assertEquals(1120, reloaded.elo());
             assertEquals(1, reloaded.wins());
+
+            reopened.reset(p1, "Alice").join();
+            PlayerStats reset = reopened.load(p1, "Alice").join();
+            assertEquals(1000, reset.elo());
+            assertEquals(0, reset.wins());
         }
     }
 }

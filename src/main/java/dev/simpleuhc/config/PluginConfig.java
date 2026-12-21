@@ -17,6 +17,7 @@ public record PluginConfig(
     Queue queue,
     Match match,
     Border border,
+    Deathmatch deathmatch,
     Rules rules,
     Scenarios scenarios,
     Lobby lobby,
@@ -79,6 +80,17 @@ public record PluginConfig(
         int warningDistance,
         int warningTime,
         List<BorderStage> stages
+    ) {}
+
+    public record Deathmatch(
+        boolean enabled,
+        String mode,
+        String world,
+        long delayAfterBorderSeconds,
+        double spawnRadius,
+        double initialDiameter,
+        double finalDiameter,
+        long shrinkDurationSeconds
     ) {}
 
     public record GoldenHead(
@@ -319,6 +331,17 @@ public record PluginConfig(
             List.copyOf(stages)
         );
 
+        var deathmatch = new Deathmatch(
+            cfg.getBoolean("deathmatch.enabled", true),
+            cfg.getString("deathmatch.mode", "WORLD"),
+            cfg.getString("deathmatch.world", ""),
+            Math.max(5L, cfg.getLong("deathmatch.delay-after-border-seconds", 90L)),
+            Math.max(6.0, cfg.getDouble("deathmatch.spawn-radius", 26.0)),
+            Math.max(30.0, cfg.getDouble("deathmatch.initial-diameter", 80.0)),
+            Math.max(8.0, cfg.getDouble("deathmatch.final-diameter", 16.0)),
+            Math.max(10L, cfg.getLong("deathmatch.shrink-duration-seconds", 90L))
+        );
+
         var goldenHead = new GoldenHead(
             cfg.getBoolean("rules.golden-head.enabled", true),
             cfg.getString("rules.golden-head.name", "<gold>Golden Head</gold>"),
@@ -427,7 +450,7 @@ public record PluginConfig(
         var sounds = new Sounds(cfg.getBoolean("sounds.enabled", true), Map.copyOf(soundMap));
 
         String storageFile = cfg.getString("storage.file", "simpleuhc.db");
-        return new PluginConfig(worlds, queue, match, border, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, storageFile);
+        return new PluginConfig(worlds, queue, match, border, deathmatch, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, storageFile);
     }
 
     public static String formatDuration(long totalSeconds) {

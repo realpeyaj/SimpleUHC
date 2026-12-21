@@ -258,10 +258,16 @@ public final class MatchHudService {
             }
 
             Location loc = player.getLocation();
-            int centerDist = (int) Math.round(Math.hypot(loc.getX(), loc.getZ()));
-            String arrow = directionArrow(loc.getX(), loc.getZ(), loc.getYaw());
+            Location center = matchEngine.activeBorderCenter();
+            double cx = center != null ? center.getX() : 0.0;
+            double cz = center != null ? center.getZ() : 0.0;
+            double dx = loc.getX() - cx;
+            double dz = loc.getZ() - cz;
+
+            int centerDist = (int) Math.round(Math.hypot(dx, dz));
+            String arrow = directionArrow(dx, dz, loc.getYaw());
             double radius = matchEngine.currentBorderRadius();
-            int borderEdge = Math.max(0, (int) Math.floor(radius - Math.max(Math.abs(loc.getX()), Math.abs(loc.getZ()))));
+            int borderEdge = Math.max(0, (int) Math.floor(radius - Math.max(Math.abs(dx), Math.abs(dz))));
             String edgeColor = borderEdge <= abCfg.dangerEdgeDistance() ? "red" : "white";
 
             Map<String, String> vars = new HashMap<>(6);
@@ -285,11 +291,16 @@ public final class MatchHudService {
     private void clampSpectatorToBorder(Player spectator) {
         double limit = Math.max(8.0, matchEngine.currentBorderRadius() - 4.0);
         Location loc = spectator.getLocation();
-        if (Math.abs(loc.getX()) <= limit && Math.abs(loc.getZ()) <= limit) {
+        Location center = matchEngine.activeBorderCenter();
+        double cx = center != null ? center.getX() : 0.0;
+        double cz = center != null ? center.getZ() : 0.0;
+        double dx = loc.getX() - cx;
+        double dz = loc.getZ() - cz;
+        if (Math.abs(dx) <= limit && Math.abs(dz) <= limit) {
             return;
         }
-        double clampedX = Math.max(-limit + 2.0, Math.min(limit - 2.0, loc.getX()));
-        double clampedZ = Math.max(-limit + 2.0, Math.min(limit - 2.0, loc.getZ()));
+        double clampedX = cx + Math.max(-limit + 2.0, Math.min(limit - 2.0, dx));
+        double clampedZ = cz + Math.max(-limit + 2.0, Math.min(limit - 2.0, dz));
         Location inside = new Location(loc.getWorld(), clampedX, Math.max(loc.getY(), 70.0), clampedZ, loc.getYaw(), loc.getPitch());
         spectator.teleportAsync(inside);
     }

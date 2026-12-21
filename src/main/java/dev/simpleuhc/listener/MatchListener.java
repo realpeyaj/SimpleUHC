@@ -12,6 +12,7 @@ import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -28,18 +29,27 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFormEvent;
+import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -62,6 +72,7 @@ public final class MatchListener implements Listener {
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
     private final MatchWorldManager worldManager;
+    private final DeathmatchArena deathmatchArena;
     private final TeamManager teamManager;
     private final GoldenHeadRecipe goldenHeadRecipe;
     private final StaffManager staffManager;
@@ -74,6 +85,7 @@ public final class MatchListener implements Listener {
         SimpleUHC plugin,
         MatchEngine matchEngine,
         MatchWorldManager worldManager,
+        DeathmatchArena deathmatchArena,
         TeamManager teamManager,
         GoldenHeadRecipe goldenHeadRecipe,
         StaffManager staffManager,
@@ -84,6 +96,7 @@ public final class MatchListener implements Listener {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
         this.worldManager = worldManager;
+        this.deathmatchArena = deathmatchArena;
         this.teamManager = teamManager;
         this.goldenHeadRecipe = goldenHeadRecipe;
         this.staffManager = staffManager;
@@ -380,6 +393,18 @@ public final class MatchListener implements Listener {
             event.setCancelled(true);
             return;
         }
+        if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
+            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+                return;
+            }
+            if (!deathmatchArena.isPlayerPlaced(block)) {
+                event.setCancelled(true);
+                plugin.messages().send(player, "match.deathmatch-protected");
+                return;
+            }
+            deathmatchArena.removePlaced(block);
+            return;
+        }
         if (!matchEngine.isMatchWorld(block.getWorld())) {
             return;
         }
@@ -412,9 +437,16 @@ public final class MatchListener implements Listener {
     public void onBlockPlace(BlockPlaceEvent event) {
         Player player = event.getPlayer();
         Block block = event.getBlock();
-        if (isProtectedLobbyAction(player, block.getWorld(), plugin.pluginConfig())
+        PluginConfig cfg = plugin.pluginConfig();
+        if (isProtectedLobbyAction(player, block.getWorld(), cfg)
             || (matchEngine.phase() == MatchPhase.SCATTERING && matchEngine.isAlive(player.getUniqueId()))) {
             event.setCancelled(true);
+            return;
+        }
+        if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
+            if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
+                deathmatchArena.recordPlaced(block);
+            }
             return;
         }
         if (block.getType() == Material.TNT && isGraceIpvpHazard(player, block.getLocation())) {
@@ -425,25 +457,116 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBucketEmpty(PlayerBucketEmptyEvent event) {
-        if (event.getBucket() != Material.LAVA_BUCKET) {
+        Player player = event.getPlayer();
+        Block target = event.getBlock();
+        PluginConfig cfg = plugin.pluginConfig();
+        if (isProtectedLobbyAction(player, target.getWorld(), cfg)) {
+            event.setCancelled(true);
             return;
         }
-        Player player = event.getPlayer();
-        if (isGraceIpvpHazard(player, event.getBlock().getLocation())) {
+        if (deathmatchArena.isArenaWorld(target.getWorld(), cfg)) {
+            if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
+                deathmatchArena.recordPlaced(target);
+            }
+            return;
+        }
+        if (event.getBucket() == Material.LAVA_BUCKET && isGraceIpvpHazard(player, target.getLocation())) {
             event.setCancelled(true);
             plugin.messages().send(player, "match.pvp-blocked");
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onLiquidFlow(BlockFromToEvent event) {
+        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+            deathmatchArena.recordPlaced(event.getToBlock());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockForm(BlockFormEvent event) {
+        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+            deathmatchArena.recordPlaced(event.getBlock());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        if (deathmatchArena.isArenaWorld(event.getLocation().getWorld(), plugin.pluginConfig())) {
+            event.blockList().removeIf(b -> !deathmatchArena.isPlayerPlaced(b));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+            event.blockList().removeIf(b -> !deathmatchArena.isPlayerPlaced(b));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBurn(BlockBurnEvent event) {
+        Block block = event.getBlock();
+        if (deathmatchArena.isArenaWorld(block.getWorld(), plugin.pluginConfig())
+            && !deathmatchArena.isPlayerPlaced(block)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockSpread(BlockSpreadEvent event) {
+        if (event.getNewState().getType() == Material.FIRE
+            && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockIgnite(BlockIgniteEvent event) {
         Player player = event.getPlayer();
-        if (player == null) {
+        Block block = event.getBlock();
+        PluginConfig cfg = plugin.pluginConfig();
+        if (player != null && isProtectedLobbyAction(player, block.getWorld(), cfg)) {
+            event.setCancelled(true);
             return;
         }
-        if (isGraceIpvpHazard(player, event.getBlock().getLocation())) {
+        if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
+            if (player == null || !(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
+                deathmatchArena.recordPlaced(block);
+            }
+            return;
+        }
+        if (player != null && isGraceIpvpHazard(player, block.getLocation())) {
             event.setCancelled(true);
             plugin.messages().send(player, "match.pvp-blocked");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onLobbyPickup(EntityPickupItemEvent event) {
+        if (event.getEntity() instanceof Player player
+            && isProtectedLobbyAction(player, player.getWorld(), plugin.pluginConfig())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onLobbyInteract(PlayerInteractEvent event) {
+        Player player = event.getPlayer();
+        Block clicked = event.getClickedBlock();
+        if (clicked == null || !isProtectedLobbyAction(player, clicked.getWorld(), plugin.pluginConfig())) {
+            return;
+        }
+        if (event.getAction() == Action.PHYSICAL) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK) {
+            Material type = clicked.getType();
+            if (Tag.DOORS.isTagged(type) || Tag.TRAPDOORS.isTagged(type) || Tag.FENCE_GATES.isTagged(type)
+                || Tag.BUTTONS.isTagged(type) || type == Material.LEVER) {
+                event.setCancelled(true);
+            }
         }
     }
 

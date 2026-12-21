@@ -5,6 +5,7 @@ general:
   players-only: "<red>This command can only be used by players.</red>"
   reloaded: "<green>Configuration and messages reloaded.</green>"
   lobby-set: "<green>Lobby spawn set to your current location.</green>"
+  deathmatch-set: "<green>Deathmatch arena center set to your current location.</green>"
 
 queue:
   joined: "<green>Joined queue</green> <dark_gray>(</dark_gray><gold>{count}/{max}</gold><dark_gray>)</dark_gray>"
@@ -24,6 +25,10 @@ match:
   pvp-enabled: "<red><bold>PvP is now enabled!</bold></red> <gray>Border shrinks in</gray> <yellow>{meetup}</yellow><gray>.</gray>"
   border-shrinking: "<red><bold>Border shrinking</bold></red> <gray>smoothly to</gray> <gold>±{radius}</gold> <gray>over</gray> <yellow>{duration}</yellow><gray>.</gray>"
   border-paused: "<yellow>Border paused at</yellow> <gold>±{radius}</gold> <gray>for</gray> <yellow>{duration}</yellow><gray>.</gray>"
+  deathmatch-countdown: "<red>Deathmatch starts in</red> <gold>{seconds}s</gold><red>!</red>"
+  deathmatch-started: "<dark_red><bold>Deathmatch started!</bold></dark_red> <gray>Border shrinking smoothly to</gray> <red>±{radius}</red><gray>.</gray>"
+  deathmatch-protected: "<red>You can only break blocks placed during Deathmatch.</red>"
+  phase-skipped: "<yellow>Skipped to</yellow> <white>{phase}</white><yellow>.</yellow>"
   nether-evacuated: "<yellow>Nether closed. Players evacuated to the overworld.</yellow>"
   eliminated: "<red>{victim}</red> <gray>was eliminated.</gray> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
   eliminated-by: "<red>{victim}</red> <gray>was slain by</gray> <gold>{killer}</gold> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
@@ -74,3 +79,4 @@ stats:
   line: "<gray>ELO:</gray> <green>{elo}</green> <dark_gray>│</dark_gray> <gray>Wins:</gray> <gold>{wins}</gold> <dark_gray>│</dark_gray> <gray>Kills:</gray> <white>{kills}</white> <dark_gray>│</dark_gray> <gray>Deaths:</gray> <red>{deaths}</red> <dark_gray>│</dark_gray> <gray>KDR:</gray> <aqua>{kdr}</aqua>"
   top-header: "<gold><bold>Top Players (ELO)</bold></gold>"
   top-entry: "<yellow>#{rank}</yellow> <white>{player}</white> <dark_gray>-</dark_gray> <green>{elo} ELO</green> <dark_gray>(</dark_gray><gold>{wins}W</gold><dark_gray>)</dark_gray>"
+  reset-done: "<green>Reset stats for</green> <white>{player}</white><green>.</green>"

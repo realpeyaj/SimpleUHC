@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "start", "stop", "scenarios", "stats", "top", "setlobby", "spawnnpc", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "start", "stop", "skip", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
     );
 
     private final SimpleUHC plugin;
@@ -50,7 +50,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         Messages msg = plugin.messages();
         if (args.length == 0) {
-            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|start|stop|debug></gray>"));
+            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|start|stop|skip|npc|debug></gray>"));
             return true;
         }
 
@@ -98,6 +98,18 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     sender.sendMessage(msg.parse("<gray>No active match to stop.</gray>"));
                 }
             }
+            case "skip" -> {
+                if (!sender.hasPermission("simpleuhc.host")) {
+                    msg.send(sender, "general.no-permission");
+                    return true;
+                }
+                MatchPhase next = matchEngine.skipPhase();
+                if (next == null) {
+                    sender.sendMessage(msg.parse("<gray>No skippable phase active.</gray>"));
+                } else {
+                    msg.send(sender, "match.phase-skipped", Map.of("phase", next.label()));
+                }
+            }
             case "scenarios" -> handleScenarios(sender, args, msg);
             case "stats" -> handleStats(sender, args, msg);
             case "top" -> handleTop(sender, msg);
@@ -111,9 +123,23 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     return true;
                 }
                 plugin.worldManager().setLobbySpawn(player.getLocation());
+                plugin.reloadPlugin();
                 msg.send(player, "general.lobby-set");
             }
-            case "spawnnpc" -> handleSpawnNpc(sender, args, msg);
+            case "setdeathmatch" -> {
+                if (!sender.hasPermission("simpleuhc.admin")) {
+                    msg.send(sender, "general.no-permission");
+                    return true;
+                }
+                if (!(sender instanceof Player player)) {
+                    msg.send(sender, "general.players-only");
+                    return true;
+                }
+                plugin.deathmatchArena().setArenaCenter(player.getLocation());
+                plugin.reloadPlugin();
+                msg.send(player, "general.deathmatch-set");
+            }
+            case "npc" -> handleNpc(sender, args, msg);
             case "reload" -> {
                 if (!sender.hasPermission("simpleuhc.admin")) {
                     msg.send(sender, "general.no-permission");
@@ -122,7 +148,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 plugin.reloadPlugin();
                 msg.send(sender, "general.reloaded");
             }
-            case "debug" -> handleDebug(sender, msg);
+            case "debug" -> handleDebug(sender, args, msg);
             default -> sender.sendMessage(msg.parse("<red>Unknown subcommand.</red> <gray>Try /uhc join</gray>"));
         }
         return true;
@@ -174,6 +200,20 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleStats(CommandSender sender, String[] args, Messages msg) {
+        if (args.length >= 3 && args[1].equalsIgnoreCase("reset")) {
+            if (!sender.hasPermission("simpleuhc.admin")) {
+                msg.send(sender, "general.no-permission");
+                return;
+            }
+            Player target = Bukkit.getPlayerExact(args[2]);
+            if (target == null) {
+                sender.sendMessage(msg.parse("<red>Player must be online to reset stats.</red>"));
+                return;
+            }
+            statsStore.reset(target.getUniqueId(), target.getName());
+            msg.send(sender, "stats.reset-done", Map.of("player", target.getName()));
+            return;
+        }
         Player target = args.length >= 2 ? Bukkit.getPlayerExact(args[1]) : (sender instanceof Player p ? p : null);
         if (target == null) {
             sender.sendMessage(msg.parse("<red>Player not found online.</red>"));
@@ -209,7 +249,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         });
     }
 
-    private void handleSpawnNpc(CommandSender sender, String[] args, Messages msg) {
+    private void handleNpc(CommandSender sender, String[] args, Messages msg) {
         if (!sender.hasPermission("simpleuhc.admin")) {
             msg.send(sender, "general.no-permission");
             return;
@@ -223,43 +263,75 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             player.sendMessage(msg.parse("<red>FancyNpcs is not installed.</red>"));
             return;
         }
+        if (args.length < 2) {
+            player.sendMessage(msg.parse("<gray>Usage: /uhc npc <create|remove> [name]</gray>"));
+            return;
+        }
 
-        String id = args.length >= 2 ? args[1].replaceAll("[^a-zA-Z0-9_-]", "") : "uhc_join";
+        String action = args[1].toLowerCase(Locale.ROOT);
+        String id = args.length >= 3 ? args[2].replaceAll("[^a-zA-Z0-9_-]", "") : "uhc_join";
         if (id.isEmpty()) {
             id = "uhc_join";
         }
-        player.performCommand("npc create " + id);
-        player.performCommand("npc displayName " + id + " <empty>");
-        player.performCommand("npc turnToPlayer " + id + " true");
-        player.performCommand("npc action " + id + " any_click add player_command uhc toggle");
+        String holoId = id + "_holo";
 
-        if (pm.isPluginEnabled("FancyHolograms")) {
-            String holoId = id + "_holo";
-            var loc = player.getLocation();
-            String pos = String.format(Locale.ROOT, "%.2f %.2f %.2f", loc.getX(), loc.getY() + 2.35, loc.getZ());
-            player.performCommand("holo create text " + holoId);
-            player.performCommand("holo edit " + holoId + " teleport " + pos);
-            player.performCommand("holo edit " + holoId + " setline 1 <dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
-            player.performCommand("holo edit " + holoId + " addline <green>◆ %uhc_players%/%uhc_max%</green> <dark_gray>│</dark_gray> <yellow>%uhc_status%</yellow>");
-            player.performCommand("holo edit " + holoId + " addline <gray>Click to Queue</gray>");
-            player.performCommand("holo edit " + holoId + " updateTextInterval 20");
-            player.performCommand("holo edit " + holoId + " background transparent");
+        if (action.equals("remove")) {
+            player.performCommand("npc remove " + id);
+            if (pm.isPluginEnabled("FancyHolograms")) {
+                player.performCommand("holo remove " + holoId);
+            }
+            player.sendMessage(msg.parse("<yellow>Removed UHC NPC</yellow> <white>" + id + "</white><yellow>.</yellow>"));
+            return;
         }
-        player.sendMessage(msg.parse("<green>Created UHC NPC</green> <gold>" + id + "</gold> <gray>(customize skin with /npc skin " + id + " <skin>).</gray>"));
+
+        if (action.equals("create")) {
+            // Clean any previous NPC/hologram with the same id to avoid duplicate lines
+            player.performCommand("npc remove " + id);
+            if (pm.isPluginEnabled("FancyHolograms")) {
+                player.performCommand("holo remove " + holoId);
+            }
+            player.performCommand("npc create " + id);
+            player.performCommand("npc displayName " + id + " <empty>");
+            player.performCommand("npc turnToPlayer " + id + " true");
+            player.performCommand("npc action " + id + " any_click add player_command uhc toggle");
+
+            if (pm.isPluginEnabled("FancyHolograms")) {
+                var loc = player.getLocation();
+                String pos = String.format(Locale.ROOT, "%.2f %.2f %.2f", loc.getX(), loc.getY() + 2.35, loc.getZ());
+                player.performCommand("holo create text " + holoId);
+                player.performCommand("holo edit " + holoId + " teleport " + pos);
+                player.performCommand("holo edit " + holoId + " setline 1 <dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
+                player.performCommand("holo edit " + holoId + " addline <green>◆ %uhc_players%/%uhc_max%</green> <dark_gray>│</dark_gray> <yellow>%uhc_status%</yellow>");
+                player.performCommand("holo edit " + holoId + " addline <gray>Click to Queue</gray>");
+                player.performCommand("holo edit " + holoId + " updateTextInterval 20");
+                player.performCommand("holo edit " + holoId + " background transparent");
+            }
+            player.sendMessage(msg.parse("<green>Created UHC NPC</green> <gold>" + id + "</gold> <gray>(set skin: /npc skin " + id + " <skin>).</gray>"));
+            return;
+        }
+        player.sendMessage(msg.parse("<gray>Usage: /uhc npc <create|remove> [name]</gray>"));
     }
 
-    private void handleDebug(CommandSender sender, Messages msg) {
+    private void handleDebug(CommandSender sender, String[] args, Messages msg) {
         if (!sender.hasPermission("simpleuhc.staff")) {
             msg.send(sender, "general.no-permission");
             return;
         }
+        if (args.length >= 2 && args[1].equalsIgnoreCase("prewarm")) {
+            plugin.worldManager().forcePrewarmStandby(plugin.pluginConfig());
+            sender.sendMessage(msg.parse("<green>Standby world pre-warm triggered.</green>"));
+            return;
+        }
         var worlds = matchEngine.matchWorlds();
         String matchWorldName = worlds == null ? "none" : worlds.overworld().getName();
+        String dmMode = plugin.deathmatchArena().isCustomArenaConfigured(plugin.pluginConfig())
+            ? "Custom (" + plugin.pluginConfig().deathmatch().world() + ")"
+            : "Surface (0,0)";
         sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC Debug</bold></dark_red>"));
         sender.sendMessage(msg.parse("<gray>Phase:</gray> <white>" + matchEngine.phase() + "</white> <dark_gray>|</dark_gray> <gray>Timer:</gray> <yellow>" + PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()) + "</yellow>"));
         sender.sendMessage(msg.parse("<gray>Queue:</gray> <gold>" + matchEngine.queue().size() + "</gold> <dark_gray>|</dark_gray> <gray>Alive:</gray> <green>" + matchEngine.alive().size() + "</green> <dark_gray>|</dark_gray> <gray>Countdown:</gray> <white>" + matchEngine.lobbyCountdown() + "</white>"));
         sender.sendMessage(msg.parse("<gray>World:</gray> <aqua>" + matchWorldName + "</aqua> <dark_gray>|</dark_gray> <gray>Standby:</gray> <green>" + plugin.worldManager().standbyStatus() + "</green> <dark_gray>|</dark_gray> <gray>Border:</gray> <red>±" + Math.round(matchEngine.currentBorderRadius()) + "</red>"));
-        sender.sendMessage(msg.parse("<gray>Scenarios:</gray> <white>" + scenarioManager.formatActiveList() + "</white>"));
+        sender.sendMessage(msg.parse("<gray>Deathmatch:</gray> <white>" + dmMode + "</white> <dark_gray>|</dark_gray> <gray>Scenarios:</gray> <white>" + scenarioManager.formatActiveList() + "</white>"));
     }
 
     @Override
@@ -278,8 +350,24 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2 && args[0].equalsIgnoreCase("start")) {
             return List.of("force");
         }
+        if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
+            return List.of("create", "remove");
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("debug")) {
+            return List.of("prewarm");
+        }
         if (args.length == 2 && args[0].equalsIgnoreCase("stats")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
+            var list = new java.util.ArrayList<String>();
+            if ("reset".startsWith(prefix)) {
+                list.add("reset");
+            }
+            Bukkit.getOnlinePlayers().stream().map(Player::getName)
+                .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).forEach(list::add);
+            return list;
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("stats") && args[1].equalsIgnoreCase("reset")) {
+            String prefix = args[2].toLowerCase(Locale.ROOT);
             return Bukkit.getOnlinePlayers().stream().map(Player::getName)
                 .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
         }

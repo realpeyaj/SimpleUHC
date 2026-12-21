@@ -20,6 +20,7 @@ import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.PlaceholderHook;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
@@ -33,6 +34,7 @@ public final class SimpleUHC extends JavaPlugin {
     private Messages messages;
     private StatsStore statsStore;
     private MatchWorldManager worldManager;
+    private DeathmatchArena deathmatchArena;
     private TeamManager teamManager;
     private ScenarioManager scenarioManager;
     private CombatLogger combatLogger;
@@ -56,6 +58,7 @@ public final class SimpleUHC extends JavaPlugin {
 
         this.worldManager = new MatchWorldManager(this);
         this.worldManager.cleanupOrphanedWorlds(pluginConfig);
+        this.deathmatchArena = new DeathmatchArena(this);
 
         this.teamManager = new TeamManager();
         this.scenarioManager = new ScenarioManager(pluginConfig);
@@ -65,13 +68,13 @@ public final class SimpleUHC extends JavaPlugin {
 
         this.staffManager = new StaffManager(this);
         this.soundEffects = new SoundEffects(this);
-        this.matchEngine = new MatchEngine(this, worldManager, teamManager, scenarioManager, combatLogger, statsStore);
+        this.matchEngine = new MatchEngine(this, worldManager, deathmatchArena, teamManager, scenarioManager, combatLogger, statsStore);
         this.scoreboardService = new ScoreboardService(this, matchEngine, teamManager, scenarioManager, statsStore);
         this.matchHudService = new MatchHudService(this, matchEngine, teamManager, scenarioManager, staffManager);
 
         var pm = Bukkit.getPluginManager();
         pm.registerEvents(new MatchListener(
-            this, matchEngine, worldManager, teamManager,
+            this, matchEngine, worldManager, deathmatchArena, teamManager,
             goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService
         ), this);
         pm.registerEvents(new ScenarioListener(matchEngine, scenarioManager), this);
@@ -123,6 +126,10 @@ public final class SimpleUHC extends JavaPlugin {
         this.pluginConfig = PluginConfig.load(getConfig());
         this.messages.reload();
         this.goldenHeadRecipe.register(pluginConfig.rules().goldenHead(), messages);
+        if (matchEngine.phase() == dev.simpleuhc.match.MatchPhase.LOBBY) {
+            this.scenarioManager.resetToDefaults(pluginConfig);
+            this.worldManager.prewarmStandby(pluginConfig);
+        }
         this.scoreboardService.reattachAll();
         this.matchHudService.reattachAll();
     }
@@ -137,6 +144,10 @@ public final class SimpleUHC extends JavaPlugin {
 
     public MatchWorldManager worldManager() {
         return worldManager;
+    }
+
+    public DeathmatchArena deathmatchArena() {
+        return deathmatchArena;
     }
 
     public MatchEngine matchEngine() {

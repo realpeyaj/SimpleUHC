@@ -96,6 +96,7 @@ public final class MatchWorldManager {
     public void setLobbySpawn(Location location) {
         this.customLobbySpawn = location.clone();
         var cfg = plugin.getConfig();
+        cfg.set("worlds.lobby-world", location.getWorld().getName());
         cfg.set("worlds.lobby-spawn.world", location.getWorld().getName());
         cfg.set("worlds.lobby-spawn.x", location.getX());
         cfg.set("worlds.lobby-spawn.y", location.getY());
@@ -171,6 +172,15 @@ public final class MatchWorldManager {
         synchronized (standbyLock) {
             return standbyFuture != null && standbyFuture.isDone() && !standbyFuture.isCompletedExceptionally();
         }
+    }
+
+    public void forcePrewarmStandby(PluginConfig config) {
+        synchronized (standbyLock) {
+            if (standbyFuture != null && standbyFuture.isCompletedExceptionally()) {
+                standbyFuture = null;
+            }
+        }
+        prewarmStandby(config);
     }
 
     public String standbyStatus() {

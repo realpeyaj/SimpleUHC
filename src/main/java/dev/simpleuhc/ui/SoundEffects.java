@@ -29,6 +29,7 @@ public final class SoundEffects {
         FINAL_HEAL("final-heal"),
         PVP_ENABLED("pvp-enabled"),
         BORDER_SHRINK("border-shrink"),
+        DEATHMATCH("deathmatch"),
         KILL("kill"),
         ELIMINATION("elimination"),
         VICTORY("victory"),

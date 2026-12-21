@@ -44,10 +44,11 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 | `/uhc join` / `leave` / `toggle` | — | Join, leave/forfeit, or toggle queue |
 | `/uhc spectate` | — | Spectate the active match |
 | `/uhc scenarios [toggle <name>]` | `simpleuhc.host` (toggle) | List or toggle scenarios |
-| `/uhc start [force]` / `stop` | `simpleuhc.host` | Start or stop a match |
-| `/uhc stats [player]` / `top` | — | View ELO stats and leaderboard |
-| `/uhc setlobby` / `spawnnpc` / `reload` | `simpleuhc.admin` | Save lobby spawn, spawn FancyNpcs join NPC, or reload |
-| `/uhc debug` | `simpleuhc.staff` | Inspect live phase, world, queue, and border state |
+| `/uhc start [force]` / `stop` / `skip` | `simpleuhc.host` | Start, stop, or advance match phase |
+| `/uhc stats [player\|reset <player>]` / `top` | `simpleuhc.admin` (reset) | View, reset, or rank ELO stats |
+| `/uhc setlobby` / `setdeathmatch` | `simpleuhc.admin` | Save lobby spawn or custom Deathmatch arena center |
+| `/uhc npc <create\|remove> [name]` | `simpleuhc.admin` | Create or remove FancyNpcs + FancyHolograms queue NPC |
+| `/uhc reload` / `debug [prewarm]` | `simpleuhc.admin` / `staff` | Reload config or inspect/prewarm standby world |
 | `/team <create\|invite\|accept\|leave\|chat\|info>` | — | Team management when `queue.team-size > 1` |
 | `/staff [vanish\|alerts\|tp\|inv]` | `simpleuhc.staff` | Staff mode, vanish, ore alerts, region-safe TP and snapshot inspect |
 
@@ -61,9 +62,13 @@ Enabled by default (toggleable via config or `/uhc scenarios toggle`):
 
 `%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
 
+### Custom Deathmatch Arena
+
+Build your arena in a `Worlds` world, stand at its center, and run `/uhc setdeathmatch`. Original arena blocks are protected from breaking, burning, and explosions; player-placed blocks, water/lava, cobblestone/obsidian, and dropped items are tracked and automatically cleared after every match with zero restarts.
+
 ### Lobby NPC (FancyNpcs + FancyHolograms)
 
-Stand where you want the queue NPC in your lobby and run `/uhc spawnnpc [name]`. It creates a `FancyNpcs` NPC wired to `/uhc toggle` and a live `FancyHolograms` display showing `%uhc_mode%`, `%uhc_players%/%uhc_max%`, and `%uhc_status%`.
+Stand where you want the queue NPC in your lobby and run `/uhc npc create [name]` (or `/uhc npc remove [name]` to delete both NPC and hologram). It creates a `FancyNpcs` NPC wired to `/uhc toggle` and a live `FancyHolograms` display showing `%uhc_mode%`, `%uhc_players%/%uhc_max%`, and `%uhc_status%`.
 
 ### Using Alongside TAB
 

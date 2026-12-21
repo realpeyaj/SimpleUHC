@@ -8,6 +8,7 @@ import dev.simpleuhc.storage.EloCalculator;
 import dev.simpleuhc.storage.PlayerStats;
 import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.ScatterPlanner;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
@@ -42,6 +43,7 @@ public final class MatchEngine {
 
     private final SimpleUHC plugin;
     private final MatchWorldManager worldManager;
+    private final DeathmatchArena deathmatchArena;
     private final TeamManager teamManager;
     private final ScenarioManager scenarioManager;
     private final CombatLogger combatLogger;
@@ -69,6 +71,8 @@ public final class MatchEngine {
     private volatile long scatterImmunityUntilMillis = 0L;
     private volatile int borderStageIndex = 0;
     private volatile boolean borderPaused = false;
+    private volatile boolean waitingForDeathmatch = false;
+    private volatile boolean deathmatchUsedCustomArena = false;
     private volatile double displayedBorderDiameter;
     private volatile double borderStartDiameter;
     private volatile double borderTargetDiameter;
@@ -80,6 +84,7 @@ public final class MatchEngine {
     public MatchEngine(
         SimpleUHC plugin,
         MatchWorldManager worldManager,
+        DeathmatchArena deathmatchArena,
         TeamManager teamManager,
         ScenarioManager scenarioManager,
         CombatLogger combatLogger,
@@ -87,6 +92,7 @@ public final class MatchEngine {
     ) {
         this.plugin = plugin;
         this.worldManager = worldManager;
+        this.deathmatchArena = deathmatchArena;
         this.teamManager = teamManager;
         this.scenarioManager = scenarioManager;
         this.combatLogger = combatLogger;
@@ -140,12 +146,35 @@ public final class MatchEngine {
     }
 
     public boolean isMatchWorld(World world) {
+        if (world == null) {
+            return false;
+        }
+        if ((phase == MatchPhase.DEATHMATCH || phase == MatchPhase.ENDED)
+            && deathmatchUsedCustomArena
+            && deathmatchArena.isArenaWorld(world, plugin.pluginConfig())) {
+            return true;
+        }
         MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
-        if (world == null || worlds == null) {
+        if (worlds == null) {
             return false;
         }
         return world.getUID().equals(worlds.overworld().getUID())
             || (worlds.nether() != null && world.getUID().equals(worlds.nether().getUID()));
+    }
+
+    public boolean isCustomDeathmatchActive() {
+        return (phase == MatchPhase.DEATHMATCH || phase == MatchPhase.ENDED) && deathmatchUsedCustomArena;
+    }
+
+    public Location activeBorderCenter() {
+        if (isCustomDeathmatchActive()) {
+            Location center = deathmatchArena.getArenaCenter(plugin.pluginConfig());
+            if (center != null) {
+                return center;
+            }
+        }
+        MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+        return worlds != null ? new Location(worlds.overworld(), 0.0, 64.0, 0.0) : null;
     }
 
     public MatchWorldManager.MatchWorlds matchWorlds() {
@@ -169,7 +198,7 @@ public final class MatchEngine {
     }
 
     public double currentBorderDiameter() {
-        if (phase == MatchPhase.MEETUP && !borderPaused && borderLerpDurationMillis > 0L) {
+        if ((phase == MatchPhase.MEETUP || phase == MatchPhase.DEATHMATCH) && !borderPaused && borderLerpDurationMillis > 0L) {
             double progress = Math.min(1.0, Math.max(0.0,
                 (double) (System.currentTimeMillis() - borderLerpStartMillis) / borderLerpDurationMillis));
             return borderStartDiameter + (borderTargetDiameter - borderStartDiameter) * progress;
@@ -310,6 +339,38 @@ public final class MatchEngine {
         return true;
     }
 
+    public MatchPhase skipPhase() {
+        PluginConfig cfg = plugin.pluginConfig();
+        switch (phase) {
+            case GRACE -> {
+                if (!finalHealApplied && cfg.match().finalHealSeconds() > 0) {
+                    finalHealApplied = true;
+                    applyFinalHeal();
+                }
+                phase = MatchPhase.PVP;
+                phaseRemainingSeconds = cfg.match().pvpSeconds();
+                broadcastMatch("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
+                showMatchTitle("<red><bold>PVP ENABLED</bold></red>", "<gray>Border shrinks in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
+                plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.PVP_ENABLED);
+                return phase;
+            }
+            case PVP -> {
+                enterMeetup(cfg);
+                return phase;
+            }
+            case MEETUP -> {
+                if (cfg.deathmatch().enabled()) {
+                    enterDeathmatch(cfg);
+                    return phase;
+                }
+                return null;
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
     public boolean forceStop() {
         if (phase == MatchPhase.LOBBY) {
             return false;
@@ -352,6 +413,7 @@ public final class MatchEngine {
             case GRACE -> tickGrace(cfg);
             case PVP -> tickPvp(cfg);
             case MEETUP -> tickMeetup(cfg);
+            case DEATHMATCH -> tickDeathmatch();
             case ENDED -> tickEnded();
             default -> {
             }
@@ -615,6 +677,24 @@ public final class MatchEngine {
     }
 
     private void tickMeetup(PluginConfig cfg) {
+        if (waitingForDeathmatch) {
+            if (phaseRemainingSeconds == 30 || phaseRemainingSeconds == 15 || phaseRemainingSeconds == 10
+                || (phaseRemainingSeconds <= 5 && phaseRemainingSeconds >= 1)) {
+                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
+                if (phaseRemainingSeconds <= 5) {
+                    float pitch = 0.85f + ((6 - phaseRemainingSeconds) * 0.12f);
+                    plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.COUNTDOWN, pitch);
+                }
+            }
+            if (phaseRemainingSeconds <= 0) {
+                waitingForDeathmatch = false;
+                enterDeathmatch(cfg);
+                return;
+            }
+            phaseRemainingSeconds--;
+            return;
+        }
+
         List<PluginConfig.BorderStage> stages = cfg.border().stages();
         if (borderStageIndex >= stages.size()) {
             return;
@@ -641,6 +721,96 @@ public final class MatchEngine {
             startBorderStage(cfg, next);
         } else {
             borderStageIndex = stages.size();
+            borderPaused = true;
+            if (cfg.deathmatch().enabled()) {
+                waitingForDeathmatch = true;
+                phaseRemainingSeconds = cfg.deathmatch().delayAfterBorderSeconds();
+                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
+            }
+        }
+    }
+
+    private void enterDeathmatch(PluginConfig cfg) {
+        phase = MatchPhase.DEATHMATCH;
+        waitingForDeathmatch = false;
+        borderPaused = false;
+        PluginConfig.Deathmatch dm = cfg.deathmatch();
+
+        List<UUID> survivors = new ArrayList<>(alive);
+        boolean useCustom = deathmatchArena.isCustomArenaConfigured(cfg);
+        deathmatchUsedCustomArena = useCustom;
+
+        borderStartDiameter = dm.initialDiameter();
+        borderTargetDiameter = dm.finalDiameter();
+        displayedBorderDiameter = dm.initialDiameter();
+        borderLerpStartMillis = System.currentTimeMillis();
+        borderLerpDurationMillis = dm.shrinkDurationSeconds() * 1000L;
+        phaseRemainingSeconds = dm.shrinkDurationSeconds();
+        scatterImmunityUntilMillis = System.currentTimeMillis() + 3_000L;
+
+        if (useCustom) {
+            Location center = deathmatchArena.getArenaCenter(cfg);
+            deathmatchArena.clearTracking();
+            deathmatchArena.configureBorderForDeathmatch(center, cfg);
+
+            List<Location> spawns = DeathmatchArena.ringSpawns(center, Math.max(1, survivors.size()), dm.spawnRadius());
+            for (int i = 0; i < survivors.size(); i++) {
+                Player p = Bukkit.getPlayer(survivors.get(i));
+                if (p != null && p.isOnline()) {
+                    p.teleportAsync(spawns.get(i));
+                }
+            }
+            Location specLoc = center.clone().add(0.0, 10.0, 0.0);
+            for (UUID specId : spectators) {
+                Player s = Bukkit.getPlayer(specId);
+                if (s != null && s.isOnline()) {
+                    s.teleportAsync(specLoc);
+                }
+            }
+        } else if (matchWorlds != null) {
+            World overworld = matchWorlds.overworld();
+            WorldBorder border = overworld.getWorldBorder();
+            border.setCenter(0.0, 0.0);
+            border.setSize(dm.initialDiameter());
+            border.changeSize(dm.finalDiameter(), dm.shrinkDurationSeconds() * 20L);
+
+            Location origin = new Location(overworld, 0.5, 64.0, 0.5);
+            List<Location> ring = DeathmatchArena.ringSpawns(origin, Math.max(1, survivors.size()), dm.spawnRadius());
+            for (int i = 0; i < survivors.size(); i++) {
+                Player p = Bukkit.getPlayer(survivors.get(i));
+                if (p == null || !p.isOnline()) {
+                    continue;
+                }
+                Location target = ring.get(i);
+                worldManager.resolveSafeSurface(overworld, target.getBlockX(), target.getBlockZ())
+                    .thenAccept(safe -> {
+                        safe.setYaw(target.getYaw());
+                        p.teleportAsync(safe);
+                    });
+            }
+            worldManager.resolveSafeSurface(overworld, 0, 0).thenAccept(safe -> {
+                Location specLoc = safe.clone().add(0.0, 10.0, 0.0);
+                for (UUID specId : spectators) {
+                    Player s = Bukkit.getPlayer(specId);
+                    if (s != null && s.isOnline()) {
+                        s.teleportAsync(specLoc);
+                    }
+                }
+            });
+        }
+
+        broadcastMatch("match.deathmatch-started", Map.of(
+            "radius", String.valueOf((int) Math.round(dm.finalDiameter() / 2.0))
+        ));
+        showMatchTitle("<dark_red><bold>DEATHMATCH</bold></dark_red>", "<gray>Border shrinking to</gray> <red>±" + Math.round(dm.finalDiameter() / 2.0) + "</red>");
+        plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.DEATHMATCH);
+    }
+
+    private void tickDeathmatch() {
+        if (phaseRemainingSeconds > 0) {
+            phaseRemainingSeconds--;
+        } else {
+            displayedBorderDiameter = borderTargetDiameter;
             borderPaused = true;
         }
     }
@@ -891,17 +1061,22 @@ public final class MatchEngine {
         if (!cleaningUp.compareAndSet(false, true)) {
             return;
         }
+        boolean restoreCustomArena = this.deathmatchUsedCustomArena;
         MatchWorldManager.MatchWorlds oldWorlds = this.matchWorlds;
         this.matchWorlds = null;
         clearMatchState();
 
         List<CompletableFuture<Boolean>> teleports = new ArrayList<>();
-        if (oldWorlds != null) {
+        if (oldWorlds != null || restoreCustomArena) {
+            PluginConfig cfgSnapshot = plugin.pluginConfig();
             for (Player player : Bukkit.getOnlinePlayers()) {
                 CompletableFuture<Boolean> moveFuture = new CompletableFuture<>();
                 teleports.add(moveFuture);
                 var scheduled = player.getScheduler().run(plugin, task -> {
-                    if (isWorldOf(player.getWorld(), oldWorlds)) {
+                    World w = player.getWorld();
+                    boolean inOld = (oldWorlds != null && isWorldOf(w, oldWorlds))
+                        || (restoreCustomArena && deathmatchArena.isArenaWorld(w, cfgSnapshot));
+                    if (inOld) {
                         sendToLobby(player).whenComplete((ok, err) -> moveFuture.complete(Boolean.TRUE.equals(ok)));
                     } else {
                         moveFuture.complete(true);
@@ -914,6 +1089,9 @@ public final class MatchEngine {
         }
 
         CompletableFuture.allOf(teleports.toArray(CompletableFuture[]::new)).whenComplete((ignored, err) -> {
+            if (restoreCustomArena) {
+                deathmatchArena.restoreArena(plugin.pluginConfig());
+            }
             Runnable finish = () -> Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
                 phase = MatchPhase.LOBBY;
                 cleaningUp.set(false);
@@ -960,6 +1138,8 @@ public final class MatchEngine {
         scatterImmunityUntilMillis = 0L;
         borderStageIndex = 0;
         borderPaused = false;
+        waitingForDeathmatch = false;
+        deathmatchUsedCustomArena = false;
         borderLerpDurationMillis = 0L;
     }
 
