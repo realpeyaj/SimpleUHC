@@ -1,0 +1,39 @@
+name: SimpleUHC
+version: '${version}'
+main: dev.simpleuhc.SimpleUHC
+api-version: '26.3'
+folia-supported: true
+description: Minimalist, region-threaded competitive UHC plugin for Haybale and Canvas 26.3.
+authors: [realpeyaj]
+softdepend: [PlaceholderAPI, Worlds]
+
+commands:
+  uhc:
+    description: Manage UHC queue, matches, scenarios, and admin controls.
+    usage: /uhc <join|leave|start|stop|vote|scenarios|stats|top|setlobby|reload|debug>
+    aliases: [simpleuhc]
+  team:
+    description: Manage UHC teams and team chat.
+    usage: /team <create|invite|accept|leave|kick|chat|info>
+    aliases: [party, tc]
+  staff:
+    description: Toggle staff mode and moderation utilities.
+    usage: /staff [vanish|alerts|tp <player>|inv <player>]
+    permission: simpleuhc.staff
+
+permissions:
+  simpleuhc.admin:
+    description: Full administrative control over SimpleUHC.
+    default: op
+    children:
+      simpleuhc.host: true
+      simpleuhc.staff: true
+  simpleuhc.host:
+    description: Start, stop, and configure UHC matches.
+    default: op
+  simpleuhc.staff:
+    description: Access staff mode, vanish, ore alerts, and inventory inspection.
+    default: op
+  simpleuhc.vote:
+    description: Vote for scenarios in the lobby.
+    default: true

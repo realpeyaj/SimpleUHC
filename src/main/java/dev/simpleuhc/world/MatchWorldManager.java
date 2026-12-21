@@ -1,0 +1,362 @@
+package dev.simpleuhc.world;
+
+import dev.simpleuhc.config.PluginConfig;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import org.bukkit.Bukkit;
+import org.bukkit.Difficulty;
+import org.bukkit.GameRules;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.WorldBorder;
+import org.bukkit.WorldCreator;
+import org.bukkit.WorldType;
+import org.bukkit.block.Biome;
+import org.bukkit.block.Block;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
+import java.util.logging.Level;
+import java.util.stream.Stream;
+
+/**
+ * Manages zero-restart ephemeral match worlds using Canvas's region-safe world APIs.
+ */
+public final class MatchWorldManager {
+
+    public record MatchWorlds(World overworld, World nether) {}
+
+    private final JavaPlugin plugin;
+    private final AtomicInteger worldSequence = new AtomicInteger(1);
+    private final Random random = new Random();
+    private volatile Location customLobbySpawn;
+
+    public MatchWorldManager(JavaPlugin plugin) {
+        this.plugin = plugin;
+    }
+
+    public World getLobbyWorld(PluginConfig config) {
+        World lobby = Bukkit.getWorld(config.worlds().lobbyWorld());
+        if (lobby != null) {
+            return lobby;
+        }
+        List<World> loaded = Bukkit.getWorlds();
+        return loaded.isEmpty() ? null : loaded.getFirst();
+    }
+
+    public Location getLobbySpawn(PluginConfig config) {
+        if (customLobbySpawn != null && customLobbySpawn.getWorld() != null) {
+            return customLobbySpawn.clone();
+        }
+        var cfg = plugin.getConfig();
+        if (cfg.isConfigurationSection("worlds.lobby-spawn")) {
+            String worldName = cfg.getString("worlds.lobby-spawn.world", config.worlds().lobbyWorld());
+            World w = Bukkit.getWorld(worldName);
+            if (w != null) {
+                Location saved = new Location(
+                    w,
+                    cfg.getDouble("worlds.lobby-spawn.x"),
+                    cfg.getDouble("worlds.lobby-spawn.y"),
+                    cfg.getDouble("worlds.lobby-spawn.z"),
+                    (float) cfg.getDouble("worlds.lobby-spawn.yaw"),
+                    (float) cfg.getDouble("worlds.lobby-spawn.pitch")
+                );
+                customLobbySpawn = saved;
+                return saved.clone();
+            }
+        }
+        World lobby = getLobbyWorld(config);
+        return lobby != null ? lobby.getSpawnLocation().clone().add(0.5, 0.0, 0.5) : null;
+    }
+
+    public void setLobbySpawn(Location location) {
+        this.customLobbySpawn = location.clone();
+        var cfg = plugin.getConfig();
+        cfg.set("worlds.lobby-spawn.world", location.getWorld().getName());
+        cfg.set("worlds.lobby-spawn.x", location.getX());
+        cfg.set("worlds.lobby-spawn.y", location.getY());
+        cfg.set("worlds.lobby-spawn.z", location.getZ());
+        cfg.set("worlds.lobby-spawn.yaw", location.getYaw());
+        cfg.set("worlds.lobby-spawn.pitch", location.getPitch());
+        plugin.saveConfig();
+    }
+
+    public boolean isLobbyWorld(World world, PluginConfig config) {
+        if (world == null) {
+            return false;
+        }
+        World lobby = getLobbyWorld(config);
+        return lobby != null && world.getUID().equals(lobby.getUID());
+    }
+
+    /**
+     * Removes orphaned match world directories left behind by an unclean server crash.
+     */
+    public void cleanupOrphanedWorlds(PluginConfig config) {
+        String prefix = config.worlds().matchWorldPrefix();
+        Path container = Bukkit.getWorldContainer().toPath();
+        Bukkit.getAsyncScheduler().runNow(plugin, task -> {
+            try (Stream<Path> entries = Files.list(container)) {
+                entries.filter(Files::isDirectory)
+                    .filter(p -> p.getFileName().toString().startsWith(prefix))
+                    .filter(p -> Bukkit.getWorld(p.getFileName().toString()) == null)
+                    .forEach(this::deleteDirectoryQuietly);
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.WARNING, "Failed to scan for orphaned match worlds", e);
+            }
+        });
+    }
+
+    /**
+     * Creates an ephemeral match world (and optional nether) on the global region thread,
+     * validates the 0,0 center biome, configures UHC gamerules/border, and pre-generates chunks asynchronously.
+     */
+    public CompletableFuture<MatchWorlds> createAndPregen(PluginConfig config, IntConsumer onProgressPercent) {
+        CompletableFuture<MatchWorlds> future = new CompletableFuture<>();
+        createWithSeedFilter(config, 1, future, onProgressPercent);
+        return future;
+    }
+
+    private void createWithSeedFilter(
+        PluginConfig config,
+        int attempt,
+        CompletableFuture<MatchWorlds> future,
+        IntConsumer onProgressPercent
+    ) {
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            String baseName = config.worlds().matchWorldPrefix() + System.currentTimeMillis() + "_" + worldSequence.getAndIncrement();
+            long seed = random.nextLong();
+
+            World overworld = Bukkit.createWorld(
+                WorldCreator.name(baseName)
+                    .environment(World.Environment.NORMAL)
+                    .type(WorldType.NORMAL)
+                    .seed(seed)
+            );
+            if (overworld == null) {
+                future.completeExceptionally(new IllegalStateException("Canvas createWorld returned null for " + baseName));
+                return;
+            }
+
+            // Validate center biome asynchronously without blocking the global tick thread
+            overworld.getChunkAtAsync(0, 0, true).whenComplete((chunk, err) -> {
+                if (err != null) {
+                    unloadAndDelete(overworld);
+                    future.completeExceptionally(err);
+                    return;
+                }
+                Bukkit.getRegionScheduler().run(plugin, overworld, 0, 0, regionTask -> {
+                    Biome centerBiome = overworld.getBiome(0, overworld.getHighestBlockYAt(0, 0), 0);
+                    boolean badCenter = isOceanicBiome(centerBiome);
+
+                    if (badCenter && attempt < config.worlds().maxSeedAttempts()) {
+                        plugin.getLogger().info("Rejected seed " + seed + " (center biome: " + centerBiome.key().asString() + "), retrying...");
+                        unloadAndDelete(overworld);
+                        createWithSeedFilter(config, attempt + 1, future, onProgressPercent);
+                        return;
+                    }
+
+                    Bukkit.getGlobalRegionScheduler().run(plugin, setupTask -> {
+                        configureMatchWorld(overworld, config, false);
+
+                        World nether = null;
+                        if (config.worlds().netherEnabled()) {
+                            nether = Bukkit.createWorld(
+                                WorldCreator.name(baseName + "_nether")
+                                    .environment(World.Environment.NETHER)
+                                    .seed(seed)
+                            );
+                            if (nether != null) {
+                                configureMatchWorld(nether, config, true);
+                            }
+                        }
+
+                        MatchWorlds worlds = new MatchWorlds(overworld, nether);
+                        pregenerateChunks(overworld, config, onProgressPercent)
+                            .whenComplete((ignored, pregenErr) -> {
+                                if (pregenErr != null) {
+                                    future.completeExceptionally(pregenErr);
+                                } else {
+                                    future.complete(worlds);
+                                }
+                            });
+                    });
+                });
+            });
+        });
+    }
+
+    private void configureMatchWorld(World world, PluginConfig config, boolean nether) {
+        world.setAutoSave(false);
+        world.setDifficulty(Difficulty.HARD);
+        world.setTime(1000L);
+        world.setStorm(false);
+        world.setThundering(false);
+
+        world.setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, config.rules().naturalRegeneration());
+        world.setGameRule(GameRules.LOCATOR_BAR, false);
+        world.setGameRule(GameRules.IMMEDIATE_RESPAWN, true);
+        world.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
+
+        WorldBorder border = world.getWorldBorder();
+        border.reset();
+        border.setCenter(0.0, 0.0);
+        double diameter = nether ? Math.max(100.0, config.border().initialDiameter() / 4.0) : config.border().initialDiameter();
+        border.setSize(diameter);
+        border.setDamageBuffer(config.border().damageBuffer());
+        border.setDamageAmount(config.border().damageAmount());
+        border.setWarningDistance(config.border().warningDistance());
+        border.setWarningTimeTicks(config.border().warningTime() * 20);
+    }
+
+    private CompletableFuture<Void> pregenerateChunks(World world, PluginConfig config, IntConsumer onProgressPercent) {
+        int chunkRadius = Math.max(2, config.worlds().pregenRadiusBlocks() >> 4);
+        Deque<long[]> queue = new ArrayDeque<>();
+        for (int cx = -chunkRadius; cx <= chunkRadius; cx++) {
+            for (int cz = -chunkRadius; cz <= chunkRadius; cz++) {
+                queue.add(new long[]{cx, cz});
+            }
+        }
+
+        int total = queue.size();
+        if (total == 0) {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        AtomicInteger completed = new AtomicInteger(0);
+        AtomicInteger lastReportedBucket = new AtomicInteger(-1);
+        int batchSize = config.worlds().pregenChunksPerBatch();
+        long interval = config.worlds().pregenBatchIntervalTicks();
+
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
+            if (done.isDone()) {
+                task.cancel();
+                return;
+            }
+            if (queue.isEmpty()) {
+                task.cancel();
+                return;
+            }
+            for (int i = 0; i < batchSize && !queue.isEmpty(); i++) {
+                long[] coords = queue.poll();
+                world.getChunkAtAsync((int) coords[0], (int) coords[1], true).whenComplete((chunk, err) -> {
+                    int now = completed.incrementAndGet();
+                    int pct = (int) ((now * 100L) / total);
+                    int bucket = pct / 25;
+                    if (onProgressPercent != null && bucket > lastReportedBucket.getAndSet(bucket)) {
+                        onProgressPercent.accept(pct);
+                    }
+                    if (now >= total && !done.isDone()) {
+                        done.complete(null);
+                    }
+                });
+            }
+        }, 1L, interval);
+
+        return done;
+    }
+
+    /**
+     * Resolves a safe surface spawn location inside the owning chunk's region thread.
+     */
+    public CompletableFuture<Location> resolveSafeSurface(World world, int x, int z) {
+        CompletableFuture<Location> future = new CompletableFuture<>();
+        int cx = x >> 4;
+        int cz = z >> 4;
+        world.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
+            if (err != null) {
+                future.completeExceptionally(err);
+                return;
+            }
+            Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
+                int y = world.getHighestBlockYAt(x, z);
+                Block surface = world.getBlockAt(x, y, z);
+                Material type = surface.getType();
+                if (type == Material.LAVA || type == Material.WATER || type == Material.MAGMA_BLOCK || type == Material.CACTUS) {
+                    surface.setType(Material.STONE, false);
+                }
+                future.complete(new Location(world, x + 0.5, y + 1.0, z + 0.5));
+            });
+        });
+        return future;
+    }
+
+    /**
+     * Unloads a world without saving using Canvas's async unload API, then deletes its folder off-thread.
+     */
+    public CompletableFuture<Boolean> unloadAndDelete(World world) {
+        if (world == null) {
+            return CompletableFuture.completedFuture(true);
+        }
+        CompletableFuture<Boolean> future = new CompletableFuture<>();
+        Path folder = world.getWorldFolder().toPath();
+        String name = world.getName();
+
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            if (Bukkit.getWorld(name) == null) {
+                deleteAsync(folder, future);
+                return;
+            }
+            Bukkit.getServer().unloadWorldAsync(world, false, result -> {
+                if (result.isSuccess()) {
+                    deleteAsync(folder, future);
+                } else {
+                    plugin.getLogger().warning("unloadWorldAsync failed for " + name + ": " + result);
+                    future.complete(false);
+                }
+            });
+        });
+        return future;
+    }
+
+    public CompletableFuture<Void> unloadAndDelete(MatchWorlds worlds) {
+        if (worlds == null) {
+            return CompletableFuture.completedFuture(null);
+        }
+        CompletableFuture<Boolean> overworld = unloadAndDelete(worlds.overworld());
+        CompletableFuture<Boolean> nether = unloadAndDelete(worlds.nether());
+        return CompletableFuture.allOf(overworld, nether);
+    }
+
+    private void deleteAsync(Path folder, CompletableFuture<Boolean> future) {
+        Bukkit.getAsyncScheduler().runNow(plugin, task -> {
+            boolean ok = deleteDirectoryQuietly(folder);
+            future.complete(ok);
+        });
+    }
+
+    private boolean deleteDirectoryQuietly(Path dir) {
+        if (!Files.exists(dir)) {
+            return true;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                }
+            });
+            return !Files.exists(dir);
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.WARNING, "Failed to delete world folder " + dir.getFileName(), e);
+            return false;
+        }
+    }
+
+    private boolean isOceanicBiome(Biome biome) {
+        String key = biome.key().value().toLowerCase(Locale.ROOT);
+        return key.contains("ocean") || key.contains("river");
+    }
+}

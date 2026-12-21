@@ -1,0 +1,846 @@
+package dev.simpleuhc.match;
+
+import dev.simpleuhc.SimpleUHC;
+import dev.simpleuhc.config.Messages;
+import dev.simpleuhc.config.PluginConfig;
+import dev.simpleuhc.scenario.Scenario;
+import dev.simpleuhc.scenario.ScenarioManager;
+import dev.simpleuhc.storage.EloCalculator;
+import dev.simpleuhc.storage.PlayerStats;
+import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.world.MatchWorldManager;
+import dev.simpleuhc.world.ScatterPlanner;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.WorldBorder;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.entity.Player;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Region-safe UHC state machine executed on Folia/Canvas's GlobalRegionScheduler.
+ */
+public final class MatchEngine {
+
+    private final SimpleUHC plugin;
+    private final MatchWorldManager worldManager;
+    private final TeamManager teamManager;
+    private final ScenarioManager scenarioManager;
+    private final CombatLogger combatLogger;
+    private final StatsStore statsStore;
+    private final Random random = new Random();
+
+    private final Set<UUID> queue = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> alive = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> spectators = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
+    private final Map<UUID, String> participantNames = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> noCleanUntil = new ConcurrentHashMap<>();
+
+    private volatile MatchPhase phase = MatchPhase.LOBBY;
+    private volatile MatchWorldManager.MatchWorlds matchWorlds;
+    private volatile int lobbyCountdown = -1;
+    private volatile long phaseRemainingSeconds = 0L;
+    private volatile int borderStageIndex = 0;
+    private volatile boolean borderPaused = false;
+    private volatile double displayedBorderDiameter;
+    private volatile double borderStartDiameter;
+    private volatile double borderTargetDiameter;
+    private volatile long borderLerpStartMillis;
+    private volatile long borderLerpDurationMillis;
+
+    private ScheduledTask tickerTask;
+
+    public MatchEngine(
+        SimpleUHC plugin,
+        MatchWorldManager worldManager,
+        TeamManager teamManager,
+        ScenarioManager scenarioManager,
+        CombatLogger combatLogger,
+        StatsStore statsStore
+    ) {
+        this.plugin = plugin;
+        this.worldManager = worldManager;
+        this.teamManager = teamManager;
+        this.scenarioManager = scenarioManager;
+        this.combatLogger = combatLogger;
+        this.statsStore = statsStore;
+        this.displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+    }
+
+    public void startTicker() {
+        tickerTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> tickOneSecond(), 20L, 20L);
+    }
+
+    public void shutdown() {
+        if (tickerTask != null) {
+            tickerTask.cancel();
+            tickerTask = null;
+        }
+        MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+        this.matchWorlds = null;
+        if (worlds != null) {
+            worldManager.unloadAndDelete(worlds);
+        }
+        clearMatchState();
+    }
+
+    public MatchPhase phase() {
+        return phase;
+    }
+
+    public Set<UUID> queue() {
+        return Collections.unmodifiableSet(queue);
+    }
+
+    public Set<UUID> alive() {
+        return Collections.unmodifiableSet(alive);
+    }
+
+    public boolean isAlive(UUID uuid) {
+        return alive.contains(uuid);
+    }
+
+    public boolean isSpectator(UUID uuid) {
+        return spectators.contains(uuid);
+    }
+
+    public boolean isMatchWorld(World world) {
+        MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+        if (world == null || worlds == null) {
+            return false;
+        }
+        return world.getUID().equals(worlds.overworld().getUID())
+            || (worlds.nether() != null && world.getUID().equals(worlds.nether().getUID()));
+    }
+
+    public MatchWorldManager.MatchWorlds matchWorlds() {
+        return matchWorlds;
+    }
+
+    public int killsOf(UUID uuid) {
+        return matchKills.getOrDefault(uuid, 0);
+    }
+
+    public long phaseRemainingSeconds() {
+        return phaseRemainingSeconds;
+    }
+
+    public int lobbyCountdown() {
+        return lobbyCountdown;
+    }
+
+    public double currentBorderRadius() {
+        return currentBorderDiameter() / 2.0;
+    }
+
+    public double currentBorderDiameter() {
+        if (phase == MatchPhase.MEETUP && !borderPaused && borderLerpDurationMillis > 0L) {
+            double progress = Math.min(1.0, Math.max(0.0,
+                (double) (System.currentTimeMillis() - borderLerpStartMillis) / borderLerpDurationMillis));
+            return borderStartDiameter + (borderTargetDiameter - borderStartDiameter) * progress;
+        }
+        return displayedBorderDiameter;
+    }
+
+    public boolean joinQueue(Player player) {
+        PluginConfig cfg = plugin.pluginConfig();
+        Messages msg = plugin.messages();
+        if (phase != MatchPhase.LOBBY) {
+            msg.send(player, "queue.match-running");
+            return false;
+        }
+        if (queue.contains(player.getUniqueId())) {
+            msg.send(player, "queue.already-in");
+            return false;
+        }
+        if (queue.size() >= cfg.queue().maxPlayers()) {
+            msg.send(player, "queue.full");
+            return false;
+        }
+        queue.add(player.getUniqueId());
+        plugin.sounds().play(player, SoundEffects.Cue.QUEUE_JOIN);
+        msg.send(player, "queue.joined", Map.of(
+            "count", String.valueOf(queue.size()),
+            "max", String.valueOf(cfg.queue().maxPlayers())
+        ));
+        evaluateCountdown();
+        return true;
+    }
+
+    public boolean leaveQueue(Player player) {
+        Messages msg = plugin.messages();
+        if (!queue.remove(player.getUniqueId())) {
+            msg.send(player, "queue.not-in");
+            return false;
+        }
+        plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
+        msg.send(player, "queue.left");
+        evaluateCountdown();
+        return true;
+    }
+
+    public void removeFromQueueQuietly(UUID uuid) {
+        if (queue.remove(uuid)) {
+            evaluateCountdown();
+        }
+    }
+
+    public boolean forceStart(boolean ignoreMinPlayers) {
+        PluginConfig cfg = plugin.pluginConfig();
+        if (phase != MatchPhase.LOBBY) {
+            return false;
+        }
+        if (!ignoreMinPlayers && queue.size() < cfg.queue().minPlayers()) {
+            return false;
+        }
+        if (queue.isEmpty()) {
+            return false;
+        }
+        beginMatchPreparation();
+        return true;
+    }
+
+    public boolean forceStop() {
+        if (phase == MatchPhase.LOBBY) {
+            return false;
+        }
+        broadcast("match.stopped", Map.of());
+        endMatchCleanupNow();
+        return true;
+    }
+
+    private void evaluateCountdown() {
+        PluginConfig cfg = plugin.pluginConfig();
+        if (phase != MatchPhase.LOBBY || !cfg.queue().autoStart()) {
+            return;
+        }
+        if (queue.size() < cfg.queue().minPlayers()) {
+            if (lobbyCountdown >= 0) {
+                lobbyCountdown = -1;
+                broadcast("queue.countdown-cancelled", Map.of());
+            }
+            return;
+        }
+        if (lobbyCountdown < 0) {
+            lobbyCountdown = cfg.queue().countdownSeconds();
+        }
+        if (queue.size() >= cfg.queue().fastStartPlayers() && lobbyCountdown > cfg.queue().fastStartSeconds()) {
+            lobbyCountdown = cfg.queue().fastStartSeconds();
+        }
+    }
+
+    private void tickOneSecond() {
+        PluginConfig cfg = plugin.pluginConfig();
+
+        // Expire NoClean invulnerability notifications
+        long now = System.currentTimeMillis();
+        for (var entry : noCleanUntil.entrySet()) {
+            if (now >= entry.getValue() && noCleanUntil.remove(entry.getKey(), entry.getValue())) {
+                Player p = Bukkit.getPlayer(entry.getKey());
+                if (p != null) {
+                    plugin.messages().send(p, "match.noclean-expired");
+                }
+            }
+        }
+
+        switch (phase) {
+            case LOBBY -> tickLobby();
+            case GRACE -> tickGrace(cfg);
+            case PVP -> tickPvp(cfg);
+            case MEETUP -> tickMeetup(cfg);
+            case ENDED -> tickEnded();
+            default -> {
+            }
+        }
+
+        if (phase.isActiveMatch() && phase != MatchPhase.SCATTERING) {
+            for (CombatLogger.Entry expired : combatLogger.drainExpired(now)) {
+                eliminateOffline(expired.uuid(), expired.playerName());
+            }
+        }
+    }
+
+    private void tickLobby() {
+        if (lobbyCountdown < 0) {
+            return;
+        }
+        if (lobbyCountdown == 30 || lobbyCountdown == 15 || lobbyCountdown == 10 || (lobbyCountdown <= 5 && lobbyCountdown >= 1)) {
+            broadcast("queue.countdown", Map.of("seconds", String.valueOf(lobbyCountdown)));
+            if (lobbyCountdown <= 5) {
+                plugin.sounds().broadcast(SoundEffects.Cue.COUNTDOWN);
+            }
+        }
+        if (lobbyCountdown == 0) {
+            lobbyCountdown = -1;
+            beginMatchPreparation();
+            return;
+        }
+        lobbyCountdown--;
+    }
+
+    private void beginMatchPreparation() {
+        PluginConfig cfg = plugin.pluginConfig();
+        phase = MatchPhase.PREPARING;
+        lobbyCountdown = -1;
+        scenarioManager.finalizeVotes(cfg);
+        displayedBorderDiameter = cfg.border().initialDiameter();
+        broadcast("match.preparing-world", Map.of());
+
+        worldManager.createAndPregen(cfg, pct -> {
+            if (pct == 50 || pct == 100) {
+                plugin.getLogger().info("Match world pre-generation: " + pct + "%");
+            }
+        }).whenComplete((worlds, err) -> {
+            if (err != null) {
+                plugin.getLogger().severe("Failed to prepare match world: " + err.getMessage());
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    phase = MatchPhase.LOBBY;
+                    evaluateCountdown();
+                });
+                return;
+            }
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                if (phase != MatchPhase.PREPARING) {
+                    worldManager.unloadAndDelete(worlds);
+                    return;
+                }
+                this.matchWorlds = worlds;
+                broadcast("match.world-ready", Map.of());
+                beginScatter(worlds.overworld());
+            });
+        });
+    }
+
+    private void beginScatter(World overworld) {
+        PluginConfig cfg = plugin.pluginConfig();
+        phase = MatchPhase.SCATTERING;
+
+        List<UUID> readyPlayers = new ArrayList<>();
+        for (UUID id : queue) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null && p.isOnline() && !plugin.staffManager().isInStaffMode(id)) {
+                readyPlayers.add(id);
+                participantNames.put(id, p.getName());
+            }
+        }
+        queue.clear();
+
+        if (readyPlayers.isEmpty()) {
+            endMatchCleanupNow();
+            return;
+        }
+
+        List<List<UUID>> groups = teamManager.buildMatchGroups(readyPlayers, cfg.queue().teamSize());
+        List<ScatterPlanner.Point2D> points = ScatterPlanner.generatePoints(
+            groups.size(),
+            cfg.border().initialDiameter(),
+            cfg.match().scatterMarginFromBorder(),
+            cfg.match().scatterMinDistance(),
+            random
+        );
+
+        List<CompletableFuture<Location>> surfaceFutures = new ArrayList<>(points.size());
+        for (ScatterPlanner.Point2D point : points) {
+            surfaceFutures.add(worldManager.resolveSafeSurface(overworld, point.x(), point.z()));
+        }
+
+        CompletableFuture.allOf(surfaceFutures.toArray(CompletableFuture[]::new)).whenComplete((ignored, err) ->
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                if (phase != MatchPhase.SCATTERING) {
+                    return;
+                }
+                List<ScatterAssignment> assignments = new ArrayList<>();
+                for (int i = 0; i < groups.size(); i++) {
+                    Location target = surfaceFutures.get(i).getNow(overworld.getSpawnLocation());
+                    for (UUID member : groups.get(i)) {
+                        assignments.add(new ScatterAssignment(member, target));
+                    }
+                }
+                scatterInBatches(assignments, cfg);
+            })
+        );
+    }
+
+    private record ScatterAssignment(UUID uuid, Location target) {}
+
+    private void scatterInBatches(List<ScatterAssignment> assignments, PluginConfig cfg) {
+        AtomicInteger cursor = new AtomicInteger(0);
+        int batchSize = cfg.match().scatterBatchSize();
+        long interval = cfg.match().scatterBatchIntervalTicks();
+
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
+            if (phase != MatchPhase.SCATTERING) {
+                task.cancel();
+                return;
+            }
+            int start = cursor.getAndAdd(batchSize);
+            if (start >= assignments.size()) {
+                task.cancel();
+                enterGracePhase(cfg);
+                return;
+            }
+            int end = Math.min(assignments.size(), start + batchSize);
+            for (int i = start; i < end; i++) {
+                ScatterAssignment a = assignments.get(i);
+                Player player = Bukkit.getPlayer(a.uuid());
+                if (player == null || !player.isOnline()) {
+                    continue;
+                }
+                alive.add(a.uuid());
+                matchKills.put(a.uuid(), 0);
+                player.teleportAsync(a.target()).thenAccept(ok -> {
+                    if (Boolean.TRUE.equals(ok)) {
+                        resetPlayerForMatch(player);
+                    }
+                });
+            }
+        }, 1L, interval);
+    }
+
+    private void enterGracePhase(PluginConfig cfg) {
+        phase = MatchPhase.GRACE;
+        phaseRemainingSeconds = cfg.match().graceSeconds();
+        broadcast("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
+        plugin.sounds().broadcast(SoundEffects.Cue.MATCH_START);
+        checkWinCondition();
+    }
+
+    private void tickGrace(PluginConfig cfg) {
+        if (phaseRemainingSeconds <= 0) {
+            phase = MatchPhase.PVP;
+            phaseRemainingSeconds = cfg.match().pvpSeconds();
+            broadcast("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
+            plugin.sounds().broadcast(SoundEffects.Cue.PVP_ENABLED);
+            return;
+        }
+        phaseRemainingSeconds--;
+    }
+
+    private void tickPvp(PluginConfig cfg) {
+        if (phaseRemainingSeconds <= 0) {
+            enterMeetup(cfg);
+            return;
+        }
+        phaseRemainingSeconds--;
+    }
+
+    private void enterMeetup(PluginConfig cfg) {
+        phase = MatchPhase.MEETUP;
+        borderStageIndex = 0;
+        borderPaused = false;
+
+        if (cfg.worlds().netherEnabled() && cfg.worlds().evacuateNetherBeforeMeetup()) {
+            evacuateNether();
+        }
+        startBorderStage(cfg, 0);
+    }
+
+    private void startBorderStage(PluginConfig cfg, int index) {
+        List<PluginConfig.BorderStage> stages = cfg.border().stages();
+        if (index >= stages.size() || matchWorlds == null) {
+            phaseRemainingSeconds = 0;
+            borderPaused = true;
+            return;
+        }
+
+        PluginConfig.BorderStage stage = stages.get(index);
+        World overworld = matchWorlds.overworld();
+        WorldBorder border = overworld.getWorldBorder();
+        double currentDiameter = border.getSize();
+        double targetDiameter = Math.min(currentDiameter, stage.targetDiameter());
+
+        borderPaused = false;
+        borderStageIndex = index;
+        borderStartDiameter = currentDiameter;
+        borderTargetDiameter = targetDiameter;
+        borderLerpStartMillis = System.currentTimeMillis();
+        borderLerpDurationMillis = stage.durationSeconds() * 1000L;
+        phaseRemainingSeconds = stage.durationSeconds();
+
+        // Native smooth interpolation across clients (ticks)
+        border.changeSize(targetDiameter, stage.durationSeconds() * 20L);
+
+        broadcast("match.border-shrinking", Map.of(
+            "radius", String.valueOf((int) Math.round(targetDiameter / 2.0)),
+            "duration", PluginConfig.formatDuration(stage.durationSeconds())
+        ));
+        plugin.sounds().broadcast(SoundEffects.Cue.BORDER_SHRINK);
+    }
+
+    private void tickMeetup(PluginConfig cfg) {
+        List<PluginConfig.BorderStage> stages = cfg.border().stages();
+        if (borderStageIndex >= stages.size()) {
+            return;
+        }
+        if (phaseRemainingSeconds > 0) {
+            phaseRemainingSeconds--;
+            return;
+        }
+        PluginConfig.BorderStage current = stages.get(borderStageIndex);
+        if (!borderPaused) {
+            displayedBorderDiameter = current.targetDiameter();
+            if (current.pauseSeconds() > 0 && borderStageIndex + 1 < stages.size()) {
+                borderPaused = true;
+                phaseRemainingSeconds = current.pauseSeconds();
+                broadcast("match.border-paused", Map.of(
+                    "radius", String.valueOf((int) Math.round(current.targetDiameter() / 2.0)),
+                    "duration", PluginConfig.formatDuration(current.pauseSeconds())
+                ));
+                return;
+            }
+        }
+        int next = borderStageIndex + 1;
+        if (next < stages.size()) {
+            startBorderStage(cfg, next);
+        } else {
+            borderStageIndex = stages.size();
+            borderPaused = true;
+        }
+    }
+
+    private void evacuateNether() {
+        MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+        if (worlds == null || worlds.nether() == null) {
+            return;
+        }
+        World nether = worlds.nether();
+        World overworld = worlds.overworld();
+        double safeDiameter = Math.max(100.0, currentBorderDiameter() * 0.6);
+        java.util.concurrent.atomic.AtomicBoolean evacuated = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.getScheduler().run(plugin, task -> {
+                if (!player.getWorld().getUID().equals(nether.getUID())) {
+                    return;
+                }
+                if (evacuated.compareAndSet(false, true)) {
+                    broadcast("match.nether-evacuated", Map.of());
+                }
+                ScatterPlanner.Point2D point = ScatterPlanner.generatePoints(1, safeDiameter, 20, 16, random).getFirst();
+                worldManager.resolveSafeSurface(overworld, point.x(), point.z())
+                    .thenAccept(player::teleportAsync);
+            }, null);
+        }
+    }
+
+    public void handleDeath(Player victim, Player killer) {
+        UUID victimId = victim.getUniqueId();
+        if (!alive.remove(victimId)) {
+            return;
+        }
+        combatLogger.markReconnected(victimId);
+        noCleanUntil.remove(victimId);
+        PluginConfig cfg = plugin.pluginConfig();
+
+        if (killer != null && !killer.getUniqueId().equals(victimId)) {
+            UUID killerId = killer.getUniqueId();
+            matchKills.merge(killerId, 1, Integer::sum);
+            applyKillElo(killerId, killer.getName(), victimId, victim.getName(), cfg);
+
+            if (scenarioManager.isActive(Scenario.NOCLEAN)) {
+                grantNoClean(killer, 20);
+            }
+            plugin.sounds().play(killer, SoundEffects.Cue.KILL);
+            plugin.sounds().play(victim, SoundEffects.Cue.ELIMINATION);
+            broadcast("match.eliminated-by", Map.of(
+                "victim", victim.getName(),
+                "killer", killer.getName(),
+                "alive", String.valueOf(alive.size())
+            ));
+        } else {
+            PlayerStats victimStats = statsStore.getCached(victimId, victim.getName());
+            int newElo = Math.max(cfg.elo().minElo(), victimStats.elo() - (cfg.elo().kFactor() / 4));
+            statsStore.update(victimStats.withDeath(newElo));
+            statsStore.flush(victimId);
+            plugin.sounds().play(victim, SoundEffects.Cue.ELIMINATION);
+            broadcast("match.eliminated", Map.of(
+                "victim", victim.getName(),
+                "alive", String.valueOf(alive.size())
+            ));
+        }
+
+        if (cfg.rules().allowSpectators()) {
+            makeSpectator(victim);
+        } else {
+            sendToLobby(victim);
+        }
+        checkWinCondition();
+    }
+
+    public void handleDisconnect(Player player) {
+        UUID id = player.getUniqueId();
+        removeFromQueueQuietly(id);
+        if (!alive.contains(id) || !phase.isActiveMatch()) {
+            return;
+        }
+        int grace = plugin.pluginConfig().match().reconnectGraceSeconds();
+        if (grace <= 0) {
+            eliminateOffline(id, player.getName());
+            return;
+        }
+        combatLogger.markDisconnected(id, player.getName(), grace);
+        broadcast("match.disconnect-grace", Map.of(
+            "player", player.getName(),
+            "seconds", String.valueOf(grace)
+        ));
+    }
+
+    public void handleReconnect(Player player) {
+        UUID id = player.getUniqueId();
+        if (combatLogger.markReconnected(id) && alive.contains(id) && phase.isActiveMatch()) {
+            broadcast("match.reconnected", Map.of("player", player.getName()));
+            return;
+        }
+        if (phase == MatchPhase.LOBBY || !alive.contains(id)) {
+            sendToLobby(player);
+        }
+    }
+
+    private void eliminateOffline(UUID uuid, String name) {
+        if (!alive.remove(uuid)) {
+            return;
+        }
+        PluginConfig cfg = plugin.pluginConfig();
+        PlayerStats stats = statsStore.getCached(uuid, name);
+        int newElo = Math.max(cfg.elo().minElo(), stats.elo() - (cfg.elo().kFactor() / 2));
+        statsStore.update(stats.withDeath(newElo));
+        statsStore.flush(uuid);
+        broadcast("match.eliminated", Map.of(
+            "victim", name,
+            "alive", String.valueOf(alive.size())
+        ));
+        checkWinCondition();
+    }
+
+    private void applyKillElo(UUID killerId, String killerName, UUID victimId, String victimName, PluginConfig cfg) {
+        PlayerStats killerStats = statsStore.getCached(killerId, killerName);
+        PlayerStats victimStats = statsStore.getCached(victimId, victimName);
+        EloCalculator.Result res = EloCalculator.onKill(
+            killerStats.elo(), victimStats.elo(), cfg.elo().kFactor(), cfg.elo().minElo()
+        );
+        statsStore.update(killerStats.withKill(res.newKillerElo()));
+        statsStore.update(victimStats.withDeath(res.newVictimElo()));
+        statsStore.flush(killerId);
+        statsStore.flush(victimId);
+    }
+
+    private void checkWinCondition() {
+        if (!phase.isActiveMatch() || phase == MatchPhase.SCATTERING) {
+            return;
+        }
+        PluginConfig cfg = plugin.pluginConfig();
+        if (alive.isEmpty()) {
+            broadcast("match.draw", Map.of());
+            enterEndedPhase(cfg);
+            return;
+        }
+
+        if (cfg.queue().teamSize() <= 1) {
+            if (alive.size() == 1) {
+                UUID winnerId = alive.iterator().next();
+                String winnerName = participantNames.getOrDefault(winnerId, "Winner");
+                awardWin(winnerId, winnerName, cfg);
+                broadcast("match.winner-solo", Map.of(
+                    "winner", winnerName,
+                    "kills", String.valueOf(killsOf(winnerId))
+                ));
+                plugin.sounds().broadcast(SoundEffects.Cue.VICTORY);
+                enterEndedPhase(cfg);
+            }
+            return;
+        }
+
+        Set<TeamManager.UhcTeam> remainingTeams = new HashSet<>();
+        for (UUID id : alive) {
+            teamManager.teamOf(id).ifPresent(remainingTeams::add);
+        }
+        if (remainingTeams.size() <= 1) {
+            String teamName = remainingTeams.isEmpty() ? "Survivors" : remainingTeams.iterator().next().name();
+            for (UUID id : alive) {
+                awardWin(id, participantNames.getOrDefault(id, "Winner"), cfg);
+            }
+            broadcast("match.winner-team", Map.of("team", teamName));
+            plugin.sounds().broadcast(SoundEffects.Cue.VICTORY);
+            enterEndedPhase(cfg);
+        }
+    }
+
+    private void awardWin(UUID uuid, String name, PluginConfig cfg) {
+        PlayerStats current = statsStore.getCached(uuid, name);
+        int newElo = EloCalculator.onWin(current.elo(), cfg.elo().winBonus());
+        statsStore.update(current.withWin(newElo));
+        statsStore.flush(uuid);
+    }
+
+    private void enterEndedPhase(PluginConfig cfg) {
+        phase = MatchPhase.ENDED;
+        phaseRemainingSeconds = cfg.match().endDelaySeconds();
+    }
+
+    private void tickEnded() {
+        if (phaseRemainingSeconds > 0) {
+            phaseRemainingSeconds--;
+            return;
+        }
+        endMatchCleanupNow();
+    }
+
+    private void endMatchCleanupNow() {
+        MatchWorldManager.MatchWorlds oldWorlds = this.matchWorlds;
+        this.matchWorlds = null;
+        clearMatchState();
+
+        List<CompletableFuture<Boolean>> teleports = new ArrayList<>();
+        if (oldWorlds != null) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                CompletableFuture<Boolean> moveFuture = new CompletableFuture<>();
+                teleports.add(moveFuture);
+                var scheduled = player.getScheduler().run(plugin, task -> {
+                    if (isWorldOf(player.getWorld(), oldWorlds)) {
+                        sendToLobby(player).whenComplete((ok, err) -> moveFuture.complete(Boolean.TRUE.equals(ok)));
+                    } else {
+                        moveFuture.complete(true);
+                    }
+                }, () -> moveFuture.complete(true));
+                if (scheduled == null) {
+                    moveFuture.complete(true);
+                }
+            }
+        }
+
+        CompletableFuture.allOf(teleports.toArray(CompletableFuture[]::new)).whenComplete((ignored, err) -> {
+            if (oldWorlds != null) {
+                worldManager.unloadAndDelete(oldWorlds).whenComplete((u, uErr) ->
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                        phase = MatchPhase.LOBBY;
+                        scenarioManager.resetToDefaults(plugin.pluginConfig());
+                        displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+                        evaluateCountdown();
+                    })
+                );
+            } else {
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    phase = MatchPhase.LOBBY;
+                    scenarioManager.resetToDefaults(plugin.pluginConfig());
+                    displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+                    evaluateCountdown();
+                });
+            }
+        });
+    }
+
+    private boolean isWorldOf(World world, MatchWorldManager.MatchWorlds worlds) {
+        return world.getUID().equals(worlds.overworld().getUID())
+            || (worlds.nether() != null && world.getUID().equals(worlds.nether().getUID()));
+    }
+
+    private void clearMatchState() {
+        alive.clear();
+        spectators.clear();
+        matchKills.clear();
+        participantNames.clear();
+        noCleanUntil.clear();
+        combatLogger.clear();
+        if (plugin.pluginConfig().queue().teamSize() > 1) {
+            teamManager.clearAll();
+        }
+        lobbyCountdown = -1;
+        phaseRemainingSeconds = 0L;
+        borderStageIndex = 0;
+        borderPaused = false;
+        borderLerpDurationMillis = 0L;
+    }
+
+    public CompletableFuture<Boolean> sendToLobby(Player player) {
+        Location spawn = worldManager.getLobbySpawn(plugin.pluginConfig());
+        if (spawn == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        spectators.remove(player.getUniqueId());
+        return player.teleportAsync(spawn).thenApply(ok -> {
+            if (Boolean.TRUE.equals(ok) && plugin.pluginConfig().lobby().resetPlayerOnJoin()) {
+                resetPlayerForLobby(player);
+            }
+            return ok;
+        });
+    }
+
+    public void resetPlayerForLobby(Player player) {
+        player.getScheduler().run(plugin, task -> {
+            if (!plugin.staffManager().isInStaffMode(player.getUniqueId())) {
+                player.setGameMode(GameMode.ADVENTURE);
+            }
+            resetVitals(player);
+            player.getInventory().clear();
+        }, null);
+    }
+
+    private void resetPlayerForMatch(Player player) {
+        player.getScheduler().run(plugin, task -> {
+            player.setGameMode(GameMode.SURVIVAL);
+            resetVitals(player);
+            player.getInventory().clear();
+        }, null);
+    }
+
+    private void makeSpectator(Player player) {
+        spectators.add(player.getUniqueId());
+        player.getScheduler().run(plugin, task -> {
+            player.setGameMode(GameMode.SPECTATOR);
+            resetVitals(player);
+        }, null);
+    }
+
+    private void resetVitals(Player player) {
+        var maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHealth != null) {
+            player.setHealth(maxHealth.getValue());
+        }
+        player.setFoodLevel(20);
+        player.setSaturation(20.0f);
+        player.setFireTicks(0);
+        player.setLevel(0);
+        player.setExp(0.0f);
+        player.getActivePotionEffects().forEach(effect -> player.removePotionEffect(effect.getType()));
+    }
+
+    public void grantNoClean(Player player, int seconds) {
+        noCleanUntil.put(player.getUniqueId(), System.currentTimeMillis() + (seconds * 1000L));
+        plugin.messages().send(player, "match.noclean-active", Map.of("seconds", String.valueOf(seconds)));
+    }
+
+    public boolean hasNoClean(UUID uuid) {
+        Long until = noCleanUntil.get(uuid);
+        return until != null && System.currentTimeMillis() < until;
+    }
+
+    public void stripNoClean(Player player) {
+        if (noCleanUntil.remove(player.getUniqueId()) != null) {
+            plugin.messages().send(player, "match.noclean-expired");
+        }
+    }
+
+    public void broadcast(String messageKey, Map<String, String> placeholders) {
+        var component = plugin.messages().prefixed(messageKey, placeholders);
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.sendMessage(component);
+        }
+        Bukkit.getConsoleSender().sendMessage(component);
+    }
+}

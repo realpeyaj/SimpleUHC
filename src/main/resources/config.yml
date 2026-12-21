@@ -1,0 +1,135 @@
+worlds:
+  lobby-world: world
+  match-world-prefix: uhc_match_
+  pregen-radius-blocks: 750
+  pregen-chunks-per-batch: 8
+  pregen-batch-interval-ticks: 2
+  max-seed-attempts: 8
+  nether:
+    enabled: false
+    evacuate-before-meetup: true
+
+queue:
+  auto-start: true
+  min-players: 2
+  max-players: 60
+  countdown-seconds: 45
+  fast-start-players: 16
+  fast-start-seconds: 15
+  team-size: 1
+  friendly-fire: false
+
+match:
+  grace-seconds: 600
+  pvp-seconds: 900
+  end-delay-seconds: 12
+  reconnect-grace-seconds: 180
+  scatter:
+    min-distance: 100
+    margin-from-border: 40
+    batch-size: 6
+    batch-interval-ticks: 4
+
+border:
+  initial-diameter: 1500.0
+  damage-buffer: 2.0
+  damage-amount: 0.5
+  warning-distance: 15
+  warning-time: 10
+  # Each stage shrinks smoothly using native WorldBorder interpolation.
+  stages:
+    - target-diameter: 750.0
+      duration-seconds: 300
+      pause-seconds: 60
+    - target-diameter: 300.0
+      duration-seconds: 240
+      pause-seconds: 45
+    - target-diameter: 80.0
+      duration-seconds: 180
+      pause-seconds: 0
+
+rules:
+  natural-regeneration: false
+  apple-drop-rate: 0.025
+  flint-drop-rate: 0.25
+  nerf-strength-two: true
+  allow-spectators: true
+  spectator-teammates-only: false
+  golden-head:
+    enabled: true
+    name: "<gold>Golden Head</gold>"
+    regeneration-seconds: 9
+    regeneration-amplifier: 1
+    absorption-seconds: 120
+    absorption-amplifier: 0
+    speed-seconds: 8
+    speed-amplifier: 0
+
+scenarios:
+  default-enabled:
+    - cutclean
+    - hasteyboys
+  allow-voting: true
+  max-voted: 3
+
+lobby:
+  protect-world: true
+  reset-player-on-join: true
+
+staff:
+  ore-alerts:
+    enabled: true
+    cooldown-seconds: 5
+    materials:
+      - DIAMOND_ORE
+      - DEEPSLATE_DIAMOND_ORE
+      - GOLD_ORE
+      - DEEPSLATE_GOLD_ORE
+      - ANCIENT_DEBRIS
+
+elo:
+  starting: 1000
+  k-factor: 32
+  win-bonus: 25
+  min-elo: 100
+
+scoreboard:
+  enabled: true
+  update-interval-ticks: 20
+  hide-numbers: true
+  title: "<gold><bold>SIMPLE UHC</bold></gold>"
+  lobby-lines:
+    - "<dark_gray>───────────────</dark_gray>"
+    - "<gray>◆</gray> <white>Queue</white>   <gold>{queue}/{max}</gold>"
+    - "<gray>⏱</gray> <white>Status</white>  <yellow>{status}</yellow>"
+    - "<gray>⚑</gray> <white>Mode</white>    <aqua>{mode}</aqua>"
+    - ""
+    - "<gray>★</gray> <white>ELO</white>     <green>{elo}</green>"
+    - "<gray>⚔</gray> <white>Wins</white>    <white>{wins}</white>"
+    - "<dark_gray>───────────────</dark_gray>"
+  match-lines:
+    - "<dark_gray>───────────────</dark_gray>"
+    - "<gray>⏱</gray> <white>{phase}</white>  <yellow>{time}</yellow>"
+    - "<gray>◆</gray> <white>Alive</white>   <green>{alive}</green>"
+    - "<gray>⚔</gray> <white>Kills</white>   <gold>{kills}</gold>"
+    - "<gray>⛨</gray> <white>Border</white>  <red>±{border_radius}</red>"
+    - ""
+    - "<gray>★</gray> <white>ELO</white>     <aqua>{elo}</aqua>"
+    - "<dark_gray>───────────────</dark_gray>"
+
+sounds:
+  enabled: true
+  queue-join: "block.note_block.pling:0.6:1.4"
+  queue-leave: "block.note_block.bass:0.4:0.8"
+  countdown: "block.note_block.hat:0.5:1.2"
+  match-start: "block.beacon.activate:0.7:1.2"
+  pvp-enabled: "block.bell.use:0.7:1.3"
+  border-shrink: "block.note_block.bell:0.6:0.85"
+  kill: "entity.experience_orb.pickup:0.8:1.6"
+  elimination: "block.note_block.bass:0.5:0.65"
+  victory: "ui.toast.challenge_complete:0.8:1.0"
+  vote: "ui.button.click:0.5:1.3"
+  golden-head: "block.amethyst_block.chime:0.7:1.2"
+
+storage:
+  file: simpleuhc.db

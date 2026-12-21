@@ -1,0 +1,192 @@
+package dev.simpleuhc.match;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+public final class TeamManager {
+
+    public static final class UhcTeam {
+        private final String name;
+        private UUID leader;
+        private final Set<UUID> members = ConcurrentHashMap.newKeySet();
+
+        UhcTeam(String name, UUID leader) {
+            this.name = name;
+            this.leader = leader;
+            this.members.add(leader);
+        }
+
+        public String name() {
+            return name;
+        }
+
+        public UUID leader() {
+            return leader;
+        }
+
+        public Set<UUID> members() {
+            return Collections.unmodifiableSet(members);
+        }
+
+        public int size() {
+            return members.size();
+        }
+    }
+
+    private final Map<String, UhcTeam> teamsByKey = new ConcurrentHashMap<>();
+    private final Map<UUID, UhcTeam> playerTeams = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<String>> pendingInvites = new ConcurrentHashMap<>();
+    private final Set<UUID> teamChatToggled = ConcurrentHashMap.newKeySet();
+
+    public Optional<UhcTeam> teamOf(UUID playerId) {
+        return Optional.ofNullable(playerTeams.get(playerId));
+    }
+
+    public boolean areTeammates(UUID a, UUID b) {
+        if (a.equals(b)) {
+            return true;
+        }
+        UhcTeam teamA = playerTeams.get(a);
+        return teamA != null && teamA == playerTeams.get(b);
+    }
+
+    public Optional<UhcTeam> createTeam(UUID leader, String rawName) {
+        if (playerTeams.containsKey(leader)) {
+            return Optional.empty();
+        }
+        String clean = rawName.trim();
+        if (clean.isEmpty() || clean.length() > 16) {
+            return Optional.empty();
+        }
+        String key = clean.toLowerCase();
+        if (teamsByKey.containsKey(key)) {
+            return Optional.empty();
+        }
+        UhcTeam team = new UhcTeam(clean, leader);
+        teamsByKey.put(key, team);
+        playerTeams.put(leader, team);
+        return Optional.of(team);
+    }
+
+    public boolean invite(UUID target, UhcTeam team) {
+        if (playerTeams.containsKey(target)) {
+            return false;
+        }
+        pendingInvites.computeIfAbsent(target, k -> ConcurrentHashMap.newKeySet())
+            .add(team.name().toLowerCase());
+        return true;
+    }
+
+    public Optional<UhcTeam> acceptInvite(UUID playerId, String teamName, int maxTeamSize) {
+        if (playerTeams.containsKey(playerId)) {
+            return Optional.empty();
+        }
+        String key = teamName.trim().toLowerCase();
+        Set<String> invites = pendingInvites.get(playerId);
+        if (invites == null || !invites.contains(key)) {
+            return Optional.empty();
+        }
+        UhcTeam team = teamsByKey.get(key);
+        if (team == null || team.size() >= maxTeamSize) {
+            invites.remove(key);
+            return Optional.empty();
+        }
+        invites.remove(key);
+        team.members.add(playerId);
+        playerTeams.put(playerId, team);
+        return Optional.of(team);
+    }
+
+    public Optional<UhcTeam> leave(UUID playerId) {
+        UhcTeam team = playerTeams.remove(playerId);
+        teamChatToggled.remove(playerId);
+        if (team == null) {
+            return Optional.empty();
+        }
+        team.members.remove(playerId);
+        if (team.members.isEmpty()) {
+            teamsByKey.remove(team.name().toLowerCase());
+        } else if (team.leader.equals(playerId)) {
+            team.leader = team.members.iterator().next();
+        }
+        return Optional.of(team);
+    }
+
+    public boolean toggleTeamChat(UUID playerId) {
+        if (teamChatToggled.contains(playerId)) {
+            teamChatToggled.remove(playerId);
+            return false;
+        }
+        teamChatToggled.add(playerId);
+        return true;
+    }
+
+    public boolean isTeamChatEnabled(UUID playerId) {
+        return teamChatToggled.contains(playerId);
+    }
+
+    /**
+     * Groups queued participants into scatter units (existing teams + auto-filled solo groups).
+     */
+    public List<List<UUID>> buildMatchGroups(Collection<UUID> participants, int teamSize) {
+        if (teamSize <= 1) {
+            List<List<UUID>> solos = new ArrayList<>(participants.size());
+            for (UUID id : participants) {
+                solos.add(List.of(id));
+            }
+            return solos;
+        }
+
+        Map<UhcTeam, List<UUID>> grouped = new LinkedHashMap<>();
+        List<UUID> ungrouped = new ArrayList<>();
+        Set<UUID> validSet = new LinkedHashSet<>(participants);
+
+        for (UUID id : validSet) {
+            UhcTeam team = playerTeams.get(id);
+            if (team != null) {
+                grouped.computeIfAbsent(team, k -> new ArrayList<>()).add(id);
+            } else {
+                ungrouped.add(id);
+            }
+        }
+
+        List<List<UUID>> result = new ArrayList<>();
+        for (List<UUID> members : grouped.values()) {
+            for (int i = 0; i < members.size(); i += teamSize) {
+                result.add(new ArrayList<>(members.subList(i, Math.min(members.size(), i + teamSize))));
+            }
+        }
+
+        for (int i = 0; i < ungrouped.size(); i += teamSize) {
+            List<UUID> autoMembers = new ArrayList<>(ungrouped.subList(i, Math.min(ungrouped.size(), i + teamSize)));
+            String autoName = "Team" + (result.size() + 1);
+            while (teamsByKey.containsKey(autoName.toLowerCase())) {
+                autoName = autoName + "x";
+            }
+            UhcTeam autoTeam = new UhcTeam(autoName, autoMembers.getFirst());
+            for (UUID member : autoMembers) {
+                autoTeam.members.add(member);
+                playerTeams.put(member, autoTeam);
+            }
+            teamsByKey.put(autoName.toLowerCase(), autoTeam);
+            result.add(autoMembers);
+        }
+        return result;
+    }
+
+    public void clearAll() {
+        teamsByKey.clear();
+        playerTeams.clear();
+        pendingInvites.clear();
+        teamChatToggled.clear();
+    }
+}

@@ -1,0 +1,66 @@
+plugins {
+    java
+    id("com.gradleup.shadow") version "9.6.1"
+}
+
+group = "dev.simpleuhc"
+version = "1.0.0"
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(25))
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven("https://maven.canvasmc.io/releases")
+    maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://repo.extendedclip.com/releases/")
+}
+
+dependencies {
+    compileOnly("io.canvasmc.canvas:canvas-api:26.3.build.1063-stable")
+    compileOnly("me.clip:placeholderapi:2.11.6")
+
+    implementation("com.zaxxer:HikariCP:6.3.0")
+    implementation("org.xerial:sqlite-jdbc:3.49.1.0")
+
+    testImplementation("io.canvasmc.canvas:canvas-api:26.3.build.1063-stable")
+    testImplementation(platform("org.junit:junit-bom:5.12.2"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks {
+    withType<JavaCompile>().configureEach {
+        options.encoding = "UTF-8"
+        options.release.set(25)
+        options.compilerArgs.add("-Xlint:deprecation")
+    }
+
+    processResources {
+        val props = mapOf("version" to project.version)
+        inputs.properties(props)
+        filesMatching("plugin.yml") {
+            expand(props)
+        }
+    }
+
+    shadowJar {
+        archiveClassifier.set("")
+        relocate("com.zaxxer.hikari", "dev.simpleuhc.libs.hikari")
+        minimize {
+            exclude(dependency("org.xerial:sqlite-jdbc:.*"))
+        }
+    }
+
+    build {
+        dependsOn(shadowJar)
+    }
+
+    test {
+        useJUnitPlatform()
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
+    }
+}

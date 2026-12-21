@@ -1,0 +1,91 @@
+package dev.simpleuhc.ui;
+
+import dev.simpleuhc.SimpleUHC;
+import dev.simpleuhc.config.PluginConfig;
+import dev.simpleuhc.match.MatchEngine;
+import dev.simpleuhc.match.TeamManager;
+import dev.simpleuhc.scenario.ScenarioManager;
+import dev.simpleuhc.storage.PlayerStats;
+import dev.simpleuhc.storage.StatsStore;
+import me.clip.placeholderapi.expansion.PlaceholderExpansion;
+import org.bukkit.OfflinePlayer;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Locale;
+
+public final class PlaceholderHook extends PlaceholderExpansion {
+
+    private final SimpleUHC plugin;
+    private final MatchEngine matchEngine;
+    private final TeamManager teamManager;
+    private final ScenarioManager scenarioManager;
+    private final StatsStore statsStore;
+
+    public PlaceholderHook(
+        SimpleUHC plugin,
+        MatchEngine matchEngine,
+        TeamManager teamManager,
+        ScenarioManager scenarioManager,
+        StatsStore statsStore
+    ) {
+        this.plugin = plugin;
+        this.matchEngine = matchEngine;
+        this.teamManager = teamManager;
+        this.scenarioManager = scenarioManager;
+        this.statsStore = statsStore;
+    }
+
+    @Override
+    public @NotNull String getIdentifier() {
+        return "uhc";
+    }
+
+    @Override
+    public @NotNull String getAuthor() {
+        return "realpeyaj";
+    }
+
+    @Override
+    public @NotNull String getVersion() {
+        return plugin.getPluginMeta().getVersion();
+    }
+
+    @Override
+    public boolean persist() {
+        return true;
+    }
+
+    @Override
+    public @Nullable String onRequest(OfflinePlayer player, @NotNull String params) {
+        String key = params.toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "phase" -> matchEngine.phase().label();
+            case "time" -> PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds());
+            case "alive" -> String.valueOf(matchEngine.alive().size());
+            case "queue" -> String.valueOf(matchEngine.queue().size());
+            case "max" -> String.valueOf(plugin.pluginConfig().queue().maxPlayers());
+            case "border", "border_radius" -> String.valueOf((int) Math.round(matchEngine.currentBorderRadius()));
+            case "border_diameter" -> String.valueOf((int) Math.round(matchEngine.currentBorderDiameter()));
+            case "scenarios" -> scenarioManager.formatActiveList();
+            case "kills" -> player == null ? "0" : String.valueOf(matchEngine.killsOf(player.getUniqueId()));
+            case "elo" -> String.valueOf(stats(player).elo());
+            case "wins" -> String.valueOf(stats(player).wins());
+            case "total_kills" -> String.valueOf(stats(player).kills());
+            case "deaths" -> String.valueOf(stats(player).deaths());
+            case "kdr" -> String.format("%.2f", stats(player).kdr());
+            case "streak" -> String.valueOf(stats(player).winStreak());
+            case "team" -> player == null ? "None" : teamManager.teamOf(player.getUniqueId())
+                .map(TeamManager.UhcTeam::name).orElse("None");
+            default -> null;
+        };
+    }
+
+    private PlayerStats stats(OfflinePlayer player) {
+        if (player == null) {
+            return PlayerStats.initial(new java.util.UUID(0, 0), "Unknown", plugin.pluginConfig().elo().starting());
+        }
+        String name = player.getName() != null ? player.getName() : "Unknown";
+        return statsStore.getCached(player.getUniqueId(), name);
+    }
+}

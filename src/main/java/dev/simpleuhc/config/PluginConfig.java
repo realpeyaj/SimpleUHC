@@ -1,0 +1,319 @@
+package dev.simpleuhc.config;
+
+import dev.simpleuhc.scenario.Scenario;
+import org.bukkit.Material;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public record PluginConfig(
+    Worlds worlds,
+    Queue queue,
+    Match match,
+    Border border,
+    Rules rules,
+    Scenarios scenarios,
+    Lobby lobby,
+    Staff staff,
+    Elo elo,
+    Scoreboard scoreboard,
+    Sounds sounds,
+    String storageFile
+) {
+    public record Worlds(
+        String lobbyWorld,
+        String matchWorldPrefix,
+        int pregenRadiusBlocks,
+        int pregenChunksPerBatch,
+        long pregenBatchIntervalTicks,
+        int maxSeedAttempts,
+        boolean netherEnabled,
+        boolean evacuateNetherBeforeMeetup
+    ) {}
+
+    public record Queue(
+        boolean autoStart,
+        int minPlayers,
+        int maxPlayers,
+        int countdownSeconds,
+        int fastStartPlayers,
+        int fastStartSeconds,
+        int teamSize,
+        boolean friendlyFire
+    ) {}
+
+    public record Match(
+        int graceSeconds,
+        int pvpSeconds,
+        int endDelaySeconds,
+        int reconnectGraceSeconds,
+        int scatterMinDistance,
+        int scatterMarginFromBorder,
+        int scatterBatchSize,
+        long scatterBatchIntervalTicks
+    ) {}
+
+    public record BorderStage(double targetDiameter, long durationSeconds, long pauseSeconds) {}
+
+    public record Border(
+        double initialDiameter,
+        double damageBuffer,
+        double damageAmount,
+        int warningDistance,
+        int warningTime,
+        List<BorderStage> stages
+    ) {}
+
+    public record GoldenHead(
+        boolean enabled,
+        String name,
+        int regenerationSeconds,
+        int regenerationAmplifier,
+        int absorptionSeconds,
+        int absorptionAmplifier,
+        int speedSeconds,
+        int speedAmplifier
+    ) {}
+
+    public record Rules(
+        boolean naturalRegeneration,
+        double appleDropRate,
+        double flintDropRate,
+        boolean nerfStrengthTwo,
+        boolean allowSpectators,
+        boolean spectatorTeammatesOnly,
+        GoldenHead goldenHead
+    ) {}
+
+    public record Scenarios(
+        Set<Scenario> defaultEnabled,
+        boolean allowVoting,
+        int maxVoted
+    ) {}
+
+    public record Lobby(
+        boolean protectWorld,
+        boolean resetPlayerOnJoin
+    ) {}
+
+    public record Staff(
+        boolean oreAlertsEnabled,
+        int oreAlertCooldownSeconds,
+        Set<Material> oreAlertMaterials
+    ) {}
+
+    public record Elo(
+        int starting,
+        int kFactor,
+        int winBonus,
+        int minElo
+    ) {}
+
+    public record SoundSpec(String soundKey, float volume, float pitch) {
+        public static SoundSpec parse(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return null;
+            }
+            String[] parts = raw.split(":");
+            // Supports both "block.bell.use:0.7:1.3" and "minecraft:block.bell.use:0.7:1.3"
+            String key;
+            float vol = 0.7f;
+            float pitch = 1.0f;
+            if (parts.length >= 4) {
+                key = parts[0] + ":" + parts[1];
+                vol = parseFloat(parts[2], vol);
+                pitch = parseFloat(parts[3], pitch);
+            } else {
+                key = parts[0];
+                if (parts.length >= 2) vol = parseFloat(parts[1], vol);
+                if (parts.length >= 3) pitch = parseFloat(parts[2], pitch);
+            }
+            return new SoundSpec(key, Math.max(0.0f, vol), Math.max(0.1f, Math.min(2.0f, pitch)));
+        }
+
+        private static float parseFloat(String value, float fallback) {
+            try {
+                return Float.parseFloat(value.trim());
+            } catch (NumberFormatException e) {
+                return fallback;
+            }
+        }
+    }
+
+    public record Sounds(
+        boolean enabled,
+        Map<String, SoundSpec> cues
+    ) {}
+
+    public record Scoreboard(
+        boolean enabled,
+        long updateIntervalTicks,
+        boolean hideNumbers,
+        String title,
+        List<String> lobbyLines,
+        List<String> matchLines
+    ) {}
+
+    public static PluginConfig load(FileConfiguration cfg) {
+        var worlds = new Worlds(
+            cfg.getString("worlds.lobby-world", "world"),
+            cfg.getString("worlds.match-world-prefix", "uhc_match_"),
+            Math.max(128, cfg.getInt("worlds.pregen-radius-blocks", 750)),
+            Math.max(1, cfg.getInt("worlds.pregen-chunks-per-batch", 8)),
+            Math.max(1L, cfg.getLong("worlds.pregen-batch-interval-ticks", 2L)),
+            Math.max(1, cfg.getInt("worlds.max-seed-attempts", 8)),
+            cfg.getBoolean("worlds.nether.enabled", false),
+            cfg.getBoolean("worlds.nether.evacuate-before-meetup", true)
+        );
+
+        var queue = new Queue(
+            cfg.getBoolean("queue.auto-start", true),
+            Math.max(2, cfg.getInt("queue.min-players", 2)),
+            Math.max(2, cfg.getInt("queue.max-players", 60)),
+            Math.max(5, cfg.getInt("queue.countdown-seconds", 45)),
+            Math.max(2, cfg.getInt("queue.fast-start-players", 16)),
+            Math.max(5, cfg.getInt("queue.fast-start-seconds", 15)),
+            Math.max(1, cfg.getInt("queue.team-size", 1)),
+            cfg.getBoolean("queue.friendly-fire", false)
+        );
+
+        var match = new Match(
+            Math.max(0, cfg.getInt("match.grace-seconds", 600)),
+            Math.max(0, cfg.getInt("match.pvp-seconds", 900)),
+            Math.max(3, cfg.getInt("match.end-delay-seconds", 12)),
+            Math.max(0, cfg.getInt("match.reconnect-grace-seconds", 180)),
+            Math.max(16, cfg.getInt("match.scatter.min-distance", 100)),
+            Math.max(10, cfg.getInt("match.scatter.margin-from-border", 40)),
+            Math.max(1, cfg.getInt("match.scatter.batch-size", 6)),
+            Math.max(1L, cfg.getLong("match.scatter.batch-interval-ticks", 4L))
+        );
+
+        List<BorderStage> stages = new ArrayList<>();
+        for (Map<?, ?> raw : cfg.getMapList("border.stages")) {
+            double target = toDouble(raw.get("target-diameter"), 100.0);
+            long duration = Math.max(1L, toLong(raw.get("duration-seconds"), 180L));
+            long pause = Math.max(0L, toLong(raw.get("pause-seconds"), 0L));
+            stages.add(new BorderStage(Math.max(20.0, target), duration, pause));
+        }
+        if (stages.isEmpty()) {
+            stages.add(new BorderStage(80.0, 300L, 0L));
+        }
+
+        var border = new Border(
+            Math.max(100.0, cfg.getDouble("border.initial-diameter", 1500.0)),
+            Math.max(0.0, cfg.getDouble("border.damage-buffer", 2.0)),
+            Math.max(0.0, cfg.getDouble("border.damage-amount", 0.5)),
+            Math.max(0, cfg.getInt("border.warning-distance", 15)),
+            Math.max(0, cfg.getInt("border.warning-time", 10)),
+            List.copyOf(stages)
+        );
+
+        var goldenHead = new GoldenHead(
+            cfg.getBoolean("rules.golden-head.enabled", true),
+            cfg.getString("rules.golden-head.name", "<gold>Golden Head</gold>"),
+            Math.max(0, cfg.getInt("rules.golden-head.regeneration-seconds", 9)),
+            Math.max(0, cfg.getInt("rules.golden-head.regeneration-amplifier", 1)),
+            Math.max(0, cfg.getInt("rules.golden-head.absorption-seconds", 120)),
+            Math.max(0, cfg.getInt("rules.golden-head.absorption-amplifier", 0)),
+            Math.max(0, cfg.getInt("rules.golden-head.speed-seconds", 8)),
+            Math.max(0, cfg.getInt("rules.golden-head.speed-amplifier", 0))
+        );
+
+        var rules = new Rules(
+            cfg.getBoolean("rules.natural-regeneration", false),
+            clamp(cfg.getDouble("rules.apple-drop-rate", 0.025), 0.0, 1.0),
+            clamp(cfg.getDouble("rules.flint-drop-rate", 0.25), 0.0, 1.0),
+            cfg.getBoolean("rules.nerf-strength-two", true),
+            cfg.getBoolean("rules.allow-spectators", true),
+            cfg.getBoolean("rules.spectator-teammates-only", false),
+            goldenHead
+        );
+
+        Set<Scenario> defaults = EnumSet.noneOf(Scenario.class);
+        for (String id : cfg.getStringList("scenarios.default-enabled")) {
+            Scenario.byId(id).ifPresent(defaults::add);
+        }
+        var scenarios = new Scenarios(
+            Set.copyOf(defaults),
+            cfg.getBoolean("scenarios.allow-voting", true),
+            Math.max(0, cfg.getInt("scenarios.max-voted", 3))
+        );
+
+        var lobby = new Lobby(
+            cfg.getBoolean("lobby.protect-world", true),
+            cfg.getBoolean("lobby.reset-player-on-join", true)
+        );
+
+        Set<Material> ores = EnumSet.noneOf(Material.class);
+        for (String name : cfg.getStringList("staff.ore-alerts.materials")) {
+            Material mat = Material.matchMaterial(name.toUpperCase(Locale.ROOT));
+            if (mat != null) {
+                ores.add(mat);
+            }
+        }
+        var staff = new Staff(
+            cfg.getBoolean("staff.ore-alerts.enabled", true),
+            Math.max(0, cfg.getInt("staff.ore-alerts.cooldown-seconds", 5)),
+            Set.copyOf(ores)
+        );
+
+        var elo = new Elo(
+            cfg.getInt("elo.starting", 1000),
+            Math.max(1, cfg.getInt("elo.k-factor", 32)),
+            Math.max(0, cfg.getInt("elo.win-bonus", 25)),
+            cfg.getInt("elo.min-elo", 100)
+        );
+
+        var scoreboard = new Scoreboard(
+            cfg.getBoolean("scoreboard.enabled", true),
+            Math.max(5L, cfg.getLong("scoreboard.update-interval-ticks", 20L)),
+            cfg.getBoolean("scoreboard.hide-numbers", true),
+            cfg.getString("scoreboard.title", "<gold><bold>SIMPLE UHC</bold></gold>"),
+            List.copyOf(cfg.getStringList("scoreboard.lobby-lines")),
+            List.copyOf(cfg.getStringList("scoreboard.match-lines"))
+        );
+
+        Map<String, SoundSpec> soundMap = new java.util.HashMap<>();
+        ConfigurationSection soundsSec = cfg.getConfigurationSection("sounds");
+        if (soundsSec != null) {
+            for (String key : soundsSec.getKeys(false)) {
+                if ("enabled".equals(key)) {
+                    continue;
+                }
+                SoundSpec spec = SoundSpec.parse(soundsSec.getString(key));
+                if (spec != null) {
+                    soundMap.put(key, spec);
+                }
+            }
+        }
+        var sounds = new Sounds(cfg.getBoolean("sounds.enabled", true), Map.copyOf(soundMap));
+
+        String storageFile = cfg.getString("storage.file", "simpleuhc.db");
+        return new PluginConfig(worlds, queue, match, border, rules, scenarios, lobby, staff, elo, scoreboard, sounds, storageFile);
+    }
+
+    public static String formatDuration(long totalSeconds) {
+        long safe = Math.max(0L, totalSeconds);
+        long minutes = safe / 60L;
+        long seconds = safe % 60L;
+        return String.format("%02d:%02d", minutes, seconds);
+    }
+
+    private static double toDouble(Object value, double fallback) {
+        return value instanceof Number n ? n.doubleValue() : fallback;
+    }
+
+    private static long toLong(Object value, long fallback) {
+        return value instanceof Number n ? n.longValue() : fallback;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}

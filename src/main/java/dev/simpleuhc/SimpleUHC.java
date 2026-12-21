@@ -1,0 +1,154 @@
+package dev.simpleuhc;
+
+import dev.simpleuhc.command.StaffCommand;
+import dev.simpleuhc.command.TeamCommand;
+import dev.simpleuhc.command.UhcCommand;
+import dev.simpleuhc.config.Messages;
+import dev.simpleuhc.config.PluginConfig;
+import dev.simpleuhc.listener.MatchListener;
+import dev.simpleuhc.match.CombatLogger;
+import dev.simpleuhc.match.GoldenHeadRecipe;
+import dev.simpleuhc.match.MatchEngine;
+import dev.simpleuhc.match.TeamManager;
+import dev.simpleuhc.scenario.ScenarioListener;
+import dev.simpleuhc.scenario.ScenarioManager;
+import dev.simpleuhc.staff.StaffListener;
+import dev.simpleuhc.staff.StaffManager;
+import dev.simpleuhc.storage.SqliteStatsStore;
+import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.PlaceholderHook;
+import dev.simpleuhc.ui.ScoreboardService;
+import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.world.MatchWorldManager;
+import org.bukkit.Bukkit;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.nio.file.Path;
+
+public final class SimpleUHC extends JavaPlugin {
+
+    private PluginConfig pluginConfig;
+    private Messages messages;
+    private StatsStore statsStore;
+    private MatchWorldManager worldManager;
+    private TeamManager teamManager;
+    private ScenarioManager scenarioManager;
+    private CombatLogger combatLogger;
+    private GoldenHeadRecipe goldenHeadRecipe;
+    private StaffManager staffManager;
+    private MatchEngine matchEngine;
+    private ScoreboardService scoreboardService;
+    private SoundEffects soundEffects;
+    private PlaceholderHook placeholderHook;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        this.pluginConfig = PluginConfig.load(getConfig());
+        this.messages = new Messages(this);
+
+        Path dbPath = getDataFolder().toPath().resolve(pluginConfig.storageFile());
+        this.statsStore = new SqliteStatsStore(dbPath, pluginConfig.elo().starting(), getLogger());
+        this.statsStore.init();
+
+        this.worldManager = new MatchWorldManager(this);
+        this.worldManager.cleanupOrphanedWorlds(pluginConfig);
+
+        this.teamManager = new TeamManager();
+        this.scenarioManager = new ScenarioManager(pluginConfig);
+        this.combatLogger = new CombatLogger();
+        this.goldenHeadRecipe = new GoldenHeadRecipe(this);
+        this.goldenHeadRecipe.register(pluginConfig.rules().goldenHead(), messages);
+
+        this.staffManager = new StaffManager(this);
+        this.soundEffects = new SoundEffects(this);
+        this.matchEngine = new MatchEngine(this, worldManager, teamManager, scenarioManager, combatLogger, statsStore);
+        this.scoreboardService = new ScoreboardService(this, matchEngine, teamManager, scenarioManager, statsStore);
+
+        var pm = Bukkit.getPluginManager();
+        pm.registerEvents(new MatchListener(
+            this, matchEngine, worldManager, teamManager, scenarioManager,
+            goldenHeadRecipe, staffManager, statsStore, scoreboardService
+        ), this);
+        pm.registerEvents(new ScenarioListener(this, matchEngine, scenarioManager, teamManager), this);
+        pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
+
+        registerCommand("uhc", new UhcCommand(this, matchEngine, scenarioManager, statsStore));
+        registerCommand("team", new TeamCommand(this, teamManager));
+        registerCommand("staff", new StaffCommand(this, staffManager));
+
+        if (pm.isPluginEnabled("PlaceholderAPI")) {
+            this.placeholderHook = new PlaceholderHook(this, matchEngine, teamManager, scenarioManager, statsStore);
+            this.placeholderHook.register();
+        }
+
+        matchEngine.startTicker();
+        scoreboardService.reattachAll();
+        getLogger().info("SimpleUHC enabled (Canvas/Folia region-threaded mode).");
+    }
+
+    @Override
+    public void onDisable() {
+        if (placeholderHook != null) {
+            placeholderHook.unregister();
+        }
+        if (scoreboardService != null) {
+            scoreboardService.detachAll();
+        }
+        if (matchEngine != null) {
+            matchEngine.shutdown();
+        }
+        if (goldenHeadRecipe != null) {
+            goldenHeadRecipe.unregister();
+        }
+        if (statsStore != null) {
+            statsStore.close();
+        }
+    }
+
+    public void reloadPlugin() {
+        reloadConfig();
+        this.pluginConfig = PluginConfig.load(getConfig());
+        this.messages.reload();
+        this.goldenHeadRecipe.register(pluginConfig.rules().goldenHead(), messages);
+        this.scoreboardService.reattachAll();
+    }
+
+    public PluginConfig pluginConfig() {
+        return pluginConfig;
+    }
+
+    public Messages messages() {
+        return messages;
+    }
+
+    public MatchWorldManager worldManager() {
+        return worldManager;
+    }
+
+    public MatchEngine matchEngine() {
+        return matchEngine;
+    }
+
+    public StaffManager staffManager() {
+        return staffManager;
+    }
+
+    public SoundEffects sounds() {
+        return soundEffects;
+    }
+
+    private void registerCommand(String name, Object handler) {
+        PluginCommand cmd = getCommand(name);
+        if (cmd == null) {
+            return;
+        }
+        if (handler instanceof org.bukkit.command.CommandExecutor executor) {
+            cmd.setExecutor(executor);
+        }
+        if (handler instanceof org.bukkit.command.TabCompleter completer) {
+            cmd.setTabCompleter(completer);
+        }
+    }
+}

@@ -1,0 +1,68 @@
+# SimpleUHC
+
+![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-2ea44f?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Haybale%20%7C%20Canvas%20%7C%20Folia-d9943b?style=flat-square)
+![Java 25](https://img.shields.io/badge/Java-25-007396?style=flat-square)
+![License](https://img.shields.io/github/license/realpeyaj/SimpleUHC?style=flat-square)
+
+A lightweight, region-threaded competitive UHC plugin built for **Haybale / Canvas 26.3**.
+
+Designed for public competitive servers that run back-to-back matches without restarting the JVM.
+
+## Architecture
+
+| Subsystem | Implementation |
+| :--- | :--- |
+| **World Lifecycle** | Ephemeral worlds created on `GlobalRegionScheduler`, `0,0` biome-checked, async chunk pre-generation, unloaded with Canvas `unloadWorldAsync(world, false, cb)` and deleted off-thread. Works alongside [Worlds](https://modrinth.com/plugin/worlds-1). |
+| **World Border** | Multi-stage smooth shrinking via native `WorldBorder#changeSize(diameter, ticks)` with configurable pauses and optional Nether evacuation. |
+| **Threading** | Native `folia-supported: true` using `GlobalRegionScheduler`, `RegionScheduler`, `EntityScheduler`, `AsyncScheduler`, `teleportAsync`, and `isOwnedByCurrentRegion` checks. |
+| **Scoreboard & SFX** | Per-player Adventure sidebar (`NumberFormat.blank()` hides red score numbers) with customizable icons and subtle vanilla sound cues. |
+| **Persistence** | SQLite in WAL mode + HikariCP + in-memory cache flushed asynchronously. Tracks ELO, wins, kills, deaths, KDR, and win streaks. |
+
+## Requirements
+
+- **Server:** Haybale 26.3 or Canvas 26.3
+- **Java:** 25+
+- **Optional:** PlaceholderAPI (`2.12.3+`), TAB, LuckPerms, GrimAC + PacketEvents, [Worlds](https://modrinth.com/plugin/worlds-1)
+
+## Build & Test
+
+```bash
+./gradlew build
+```
+
+Shaded plugin JAR: `build/libs/SimpleUHC-1.0.0.jar`
+
+```bash
+./gradlew test
+```
+
+## Commands
+
+| Command | Permission | Description |
+| :--- | :--- | :--- |
+| `/uhc join` / `leave` | — | Join or leave the match queue |
+| `/uhc vote <scenario>` | `simpleuhc.vote` | Toggle a lobby scenario vote |
+| `/uhc scenarios [toggle <name>]` | `simpleuhc.host` (toggle) | List or toggle scenarios |
+| `/uhc start [force]` / `stop` | `simpleuhc.host` | Start or stop a match |
+| `/uhc stats [player]` / `top` | — | View ELO stats and leaderboard |
+| `/uhc setlobby` / `reload` | `simpleuhc.admin` | Save lobby spawn or reload configs |
+| `/uhc debug` | `simpleuhc.staff` | Inspect live phase, world, queue, and border state |
+| `/team <create\|invite\|accept\|leave\|chat\|info>` | — | Team management when `queue.team-size > 1` |
+| `/staff [vanish\|alerts\|tp\|inv]` | `simpleuhc.staff` | Staff mode, vanish, ore alerts, region-safe TP and snapshot inspect |
+
+## Scenarios
+
+`cutclean` · `hasteyboys` · `timber` · `timebomb` · `noclean` · `safeloot` · `fireless` · `bowless`
+
+## Placeholders (PlaceholderAPI)
+
+`%uhc_phase%` `%uhc_time%` `%uhc_alive%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_team%`
+
+## Configuration
+
+Every timer, border stage, pre-generation setting, scatter parameter, scenario default, Golden Head effect, ELO constant, scoreboard layout, sound cue, and MiniMessage string is configurable in `config.yml` and `messages.yml`.
+
+## License
+
+[MIT](LICENSE)

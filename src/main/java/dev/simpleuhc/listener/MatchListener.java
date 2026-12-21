@@ -1,0 +1,292 @@
+package dev.simpleuhc.listener;
+
+import dev.simpleuhc.SimpleUHC;
+import dev.simpleuhc.config.PluginConfig;
+import dev.simpleuhc.match.GoldenHeadRecipe;
+import dev.simpleuhc.match.MatchEngine;
+import dev.simpleuhc.match.MatchPhase;
+import dev.simpleuhc.match.TeamManager;
+import dev.simpleuhc.scenario.Scenario;
+import dev.simpleuhc.scenario.ScenarioManager;
+import dev.simpleuhc.staff.StaffManager;
+import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.ScoreboardService;
+import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.world.MatchWorldManager;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.Tag;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.LeavesDecayEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+import java.util.UUID;
+
+public final class MatchListener implements Listener {
+
+    private final SimpleUHC plugin;
+    private final MatchEngine matchEngine;
+    private final MatchWorldManager worldManager;
+    private final TeamManager teamManager;
+    private final ScenarioManager scenarioManager;
+    private final GoldenHeadRecipe goldenHeadRecipe;
+    private final StaffManager staffManager;
+    private final StatsStore statsStore;
+    private final ScoreboardService scoreboardService;
+    private final Random random = new Random();
+
+    public MatchListener(
+        SimpleUHC plugin,
+        MatchEngine matchEngine,
+        MatchWorldManager worldManager,
+        TeamManager teamManager,
+        ScenarioManager scenarioManager,
+        GoldenHeadRecipe goldenHeadRecipe,
+        StaffManager staffManager,
+        StatsStore statsStore,
+        ScoreboardService scoreboardService
+    ) {
+        this.plugin = plugin;
+        this.matchEngine = matchEngine;
+        this.worldManager = worldManager;
+        this.teamManager = teamManager;
+        this.scenarioManager = scenarioManager;
+        this.goldenHeadRecipe = goldenHeadRecipe;
+        this.staffManager = staffManager;
+        this.statsStore = statsStore;
+        this.scoreboardService = scoreboardService;
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL)
+    public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        statsStore.load(player.getUniqueId(), player.getName());
+        staffManager.applyVanishToViewer(player);
+        matchEngine.handleReconnect(player);
+        scoreboardService.attach(player);
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL)
+    public void onQuit(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        scoreboardService.detach(id);
+        staffManager.handleQuit(id);
+        matchEngine.handleDisconnect(player);
+        statsStore.evict(id);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        Player victim = event.getEntity();
+        if (!matchEngine.isMatchWorld(victim.getWorld())) {
+            return;
+        }
+        event.deathMessage(null);
+
+        if (plugin.pluginConfig().rules().goldenHead().enabled()) {
+            ItemStack skull = new ItemStack(Material.PLAYER_HEAD);
+            if (skull.getItemMeta() instanceof SkullMeta meta) {
+                meta.setOwningPlayer(victim);
+                skull.setItemMeta(meta);
+            }
+            event.getDrops().add(skull);
+        }
+
+        matchEngine.handleDeath(victim, victim.getKiller());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityDamage(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player player)) {
+            return;
+        }
+        PluginConfig cfg = plugin.pluginConfig();
+        if (cfg.lobby().protectWorld() && worldManager.isLobbyWorld(player.getWorld(), cfg)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.phase() == MatchPhase.ENDED) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityDamageByEntity(EntityDamageByEntityEvent event) {
+        if (!(event.getEntity() instanceof Player victim)) {
+            return;
+        }
+        Player attacker = resolveAttacker(event);
+        if (attacker == null || attacker.getUniqueId().equals(victim.getUniqueId())) {
+            return;
+        }
+        if (!matchEngine.isMatchWorld(victim.getWorld())) {
+            return;
+        }
+
+        PluginConfig cfg = plugin.pluginConfig();
+        if (matchEngine.phase() == MatchPhase.GRACE || matchEngine.phase() == MatchPhase.SCATTERING) {
+            event.setCancelled(true);
+            plugin.messages().send(attacker, "match.pvp-blocked");
+            return;
+        }
+
+        if (!cfg.queue().friendlyFire() && teamManager.areTeammates(attacker.getUniqueId(), victim.getUniqueId())) {
+            event.setCancelled(true);
+            return;
+        }
+
+        if (matchEngine.hasNoClean(victim.getUniqueId())) {
+            event.setCancelled(true);
+            plugin.messages().send(attacker, "match.noclean-blocked");
+            return;
+        }
+        if (matchEngine.hasNoClean(attacker.getUniqueId())) {
+            matchEngine.stripNoClean(attacker);
+        }
+
+        if (cfg.rules().nerfStrengthTwo()) {
+            PotionEffect strength = attacker.getPotionEffect(PotionEffectType.STRENGTH);
+            if (strength != null && strength.getAmplifier() >= 1) {
+                event.setDamage(Math.max(1.0, event.getDamage() - 3.0));
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onConsume(PlayerItemConsumeEvent event) {
+        PluginConfig.GoldenHead headCfg = plugin.pluginConfig().rules().goldenHead();
+        if (headCfg.enabled() && goldenHeadRecipe.isGoldenHead(event.getItem())) {
+            goldenHeadRecipe.applyEffects(event.getPlayer(), headCfg);
+            plugin.sounds().play(event.getPlayer(), SoundEffects.Cue.GOLDEN_HEAD);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBreak(BlockBreakEvent event) {
+        Player player = event.getPlayer();
+        Block block = event.getBlock();
+        PluginConfig cfg = plugin.pluginConfig();
+
+        if (isProtectedLobbyAction(player, block.getWorld(), cfg)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (!matchEngine.isMatchWorld(block.getWorld())) {
+            return;
+        }
+
+        if (Tag.LEAVES.isTagged(block.getType()) && cfg.rules().appleDropRate() > 0.0) {
+            if (random.nextDouble() < cfg.rules().appleDropRate()) {
+                block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.APPLE));
+            }
+        } else if (block.getType() == Material.GRAVEL && cfg.rules().flintDropRate() > 0.0) {
+            if (random.nextDouble() < cfg.rules().flintDropRate()) {
+                event.setDropItems(false);
+                block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.FLINT));
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onLeavesDecay(LeavesDecayEvent event) {
+        Block block = event.getBlock();
+        if (!matchEngine.isMatchWorld(block.getWorld())) {
+            return;
+        }
+        double rate = plugin.pluginConfig().rules().appleDropRate();
+        if (rate > 0.0 && random.nextDouble() < rate) {
+            block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.APPLE));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (isProtectedLobbyAction(event.getPlayer(), event.getBlock().getWorld(), plugin.pluginConfig())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onFoodChange(FoodLevelChangeEvent event) {
+        if (event.getEntity() instanceof Player player) {
+            PluginConfig cfg = plugin.pluginConfig();
+            if (cfg.lobby().protectWorld() && worldManager.isLobbyWorld(player.getWorld(), cfg)) {
+                event.setCancelled(true);
+                player.setFoodLevel(20);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onItemDrop(PlayerDropItemEvent event) {
+        if (isProtectedLobbyAction(event.getPlayer(), event.getPlayer().getWorld(), plugin.pluginConfig())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onChat(AsyncChatEvent event) {
+        Player sender = event.getPlayer();
+        if (!teamManager.isTeamChatEnabled(sender.getUniqueId())) {
+            return;
+        }
+        Optional<TeamManager.UhcTeam> teamOpt = teamManager.teamOf(sender.getUniqueId());
+        if (teamOpt.isEmpty()) {
+            return;
+        }
+        event.setCancelled(true);
+        String plain = PlainTextComponentSerializer.plainText().serialize(event.message());
+        var formatted = plugin.messages().parse(plugin.messages().raw("team.chat-format"), Map.of(
+            "player", sender.getName(),
+            "message", plain
+        ));
+        for (UUID memberId : teamOpt.get().members()) {
+            Player member = Bukkit.getPlayer(memberId);
+            if (member != null && member.isOnline()) {
+                member.sendMessage(formatted);
+            }
+        }
+    }
+
+    private boolean isProtectedLobbyAction(Player player, org.bukkit.World world, PluginConfig cfg) {
+        if (!cfg.lobby().protectWorld() || !worldManager.isLobbyWorld(world, cfg)) {
+            return false;
+        }
+        return !(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"));
+    }
+
+    private static Player resolveAttacker(EntityDamageByEntityEvent event) {
+        if (event.getDamager() instanceof Player p) {
+            return p;
+        }
+        if (event.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player p) {
+            return p;
+        }
+        return null;
+    }
+}

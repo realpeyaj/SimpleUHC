@@ -1,0 +1,75 @@
+prefix: "<gold><bold>UHC</bold></gold> <dark_gray>│</dark_gray> "
+
+general:
+  no-permission: "<red>You do not have permission to do that.</red>"
+  players-only: "<red>This command can only be used by players.</red>"
+  reloaded: "<green>Configuration and messages reloaded.</green>"
+  lobby-set: "<green>Lobby spawn set to your current location.</green>"
+
+queue:
+  joined: "<green>Joined queue</green> <dark_gray>(</dark_gray><gold>{count}/{max}</gold><dark_gray>)</dark_gray>"
+  left: "<yellow>Left the queue.</yellow>"
+  already-in: "<gray>You are already in the queue.</gray>"
+  not-in: "<gray>You are not in the queue.</gray>"
+  full: "<red>The queue is currently full.</red>"
+  match-running: "<red>A match is currently in progress.</red>"
+  countdown: "<gray>Match starting in</gray> <gold>{seconds}s</gold><gray>...</gray>"
+  countdown-cancelled: "<yellow>Countdown cancelled: not enough players.</yellow>"
+
+match:
+  preparing-world: "<gray>Preparing match world...</gray>"
+  world-ready: "<green>Match world ready.</green> <gray>Scattering players...</gray>"
+  started: "<green><bold>Match started!</bold></green> <gray>Grace period ends in</gray> <yellow>{grace}</yellow><gray>.</gray>"
+  pvp-enabled: "<red><bold>PvP is now enabled!</bold></red> <gray>Border shrinks in</gray> <yellow>{meetup}</yellow><gray>.</gray>"
+  border-shrinking: "<red><bold>Border shrinking</bold></red> <gray>smoothly to</gray> <gold>±{radius}</gold> <gray>over</gray> <yellow>{duration}</yellow><gray>.</gray>"
+  border-paused: "<yellow>Border paused at</yellow> <gold>±{radius}</gold> <gray>for</gray> <yellow>{duration}</yellow><gray>.</gray>"
+  nether-evacuated: "<yellow>Nether closed. Players evacuated to the overworld.</yellow>"
+  eliminated: "<red>{victim}</red> <gray>was eliminated.</gray> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
+  eliminated-by: "<red>{victim}</red> <gray>was slain by</gray> <gold>{killer}</gold> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
+  disconnect-grace: "<yellow>{player}</yellow> <gray>disconnected and has</gray> <gold>{seconds}s</gold> <gray>to reconnect.</gray>"
+  reconnected: "<green>{player}</green> <gray>reconnected to the match.</gray>"
+  winner-solo: "<gold><bold>{winner}</bold></gold> <green>won the UHC!</green> <dark_gray>(</dark_gray><yellow>{kills} kills</yellow><dark_gray>)</dark_gray>"
+  winner-team: "<gold><bold>{team}</bold></gold> <green>won the UHC!</green>"
+  draw: "<yellow>Match ended with no survivors.</yellow>"
+  stopped: "<yellow>Match stopped by an administrator.</yellow>"
+  not-enough-players: "<red>Need at least {min} queued players to start.</red>"
+  pvp-blocked: "<gray>PvP is disabled during grace period.</gray>"
+  noclean-active: "<yellow>You have NoClean invulnerability for {seconds}s.</yellow>"
+  noclean-expired: "<gray>Your NoClean invulnerability expired.</gray>"
+  noclean-blocked: "<red>That player currently has NoClean protection.</red>"
+  safeloot-blocked: "<red>That Timebomb chest is protected by SafeLoot.</red>"
+
+team:
+  solo-mode: "<red>Teams are disabled (Solo mode).</red>"
+  created: "<green>Created team</green> <gold>{team}</gold><green>.</green>"
+  invited: "<green>Invited</green> <gold>{player}</gold> <green>to your team.</green>"
+  invite-received: "<gold>{sender}</gold> <gray>invited you to team</gray> <gold>{team}</gold><gray>. Run</gray> <yellow>/team accept {team}</yellow>"
+  joined: "<green>Joined team</green> <gold>{team}</gold><green>.</green>"
+  left: "<yellow>Left team</yellow> <gold>{team}</gold><yellow>.</yellow>"
+  full: "<red>Your team is full (max {max}).</red>"
+  not-in-team: "<red>You are not in a team.</red>"
+  already-in-team: "<red>You are already in a team.</red>"
+  no-invite: "<red>No pending invite from that team.</red>"
+  chat-format: "<aqua>[Team]</aqua> <white>{player}</white><dark_gray>:</dark_gray> <gray>{message}</gray>"
+  chat-toggled: "<aqua>Team chat</aqua> <white>{state}</white><aqua>.</aqua>"
+
+scenarios:
+  voted: "<green>Voted for</green> <gold>{scenario}</gold> <dark_gray>(</dark_gray><yellow>{votes} votes</yellow><dark_gray>)</dark_gray>"
+  unvoted: "<yellow>Removed vote for</yellow> <gold>{scenario}</gold><yellow>.</yellow>"
+  voting-closed: "<red>Scenario voting is only open in the lobby.</red>"
+  unknown: "<red>Unknown scenario:</red> <white>{name}</white>"
+  toggled: "<gold>{scenario}</gold> <gray>is now</gray> {state}<gray>.</gray>"
+  list-header: "<gold><bold>Scenarios</bold></gold> <dark_gray>│</dark_gray> <gray>Active:</gray> <white>{active}</white>"
+
+staff:
+  mode-enabled: "<aqua>Staff mode enabled.</aqua>"
+  mode-disabled: "<gray>Staff mode disabled.</gray>"
+  vanish-toggled: "<aqua>Vanish:</aqua> <white>{state}</white>"
+  alerts-toggled: "<aqua>Ore alerts:</aqua> <white>{state}</white>"
+  ore-alert: "<dark_gray>[</dark_gray><aqua>Ore</aqua><dark_gray>]</dark_gray> <white>{player}</white> <gray>mined</gray> <gold>{ore}</gold> <dark_gray>(</dark_gray><gray>Y:{y}</gray><dark_gray>)</dark_gray>"
+
+stats:
+  header: "<gold><bold>{player}</bold></gold> <dark_gray>│</dark_gray> <gray>Competitive Stats</gray>"
+  line: "<gray>ELO:</gray> <green>{elo}</green> <dark_gray>│</dark_gray> <gray>Wins:</gray> <gold>{wins}</gold> <dark_gray>│</dark_gray> <gray>Kills:</gray> <white>{kills}</white> <dark_gray>│</dark_gray> <gray>Deaths:</gray> <red>{deaths}</red> <dark_gray>│</dark_gray> <gray>KDR:</gray> <aqua>{kdr}</aqua>"
+  top-header: "<gold><bold>Top Players (ELO)</bold></gold>"
+  top-entry: "<yellow>#{rank}</yellow> <white>{player}</white> <dark_gray>-</dark_gray> <green>{elo} ELO</green> <dark_gray>(</dark_gray><gold>{wins}W</gold><dark_gray>)</dark_gray>"
