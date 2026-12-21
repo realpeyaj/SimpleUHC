@@ -57,6 +57,7 @@ public final class MatchEngine {
     private final Set<UUID> alive = ConcurrentHashMap.newKeySet();
     private final Set<UUID> spectators = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> displayedHealth = new ConcurrentHashMap<>();
     private final Map<UUID, String> participantNames = new ConcurrentHashMap<>();
     private static final long QUEUE_COOLDOWN_MS = 1_500L;
 
@@ -188,6 +189,14 @@ public final class MatchEngine {
 
     public int killsOf(UUID uuid) {
         return matchKills.getOrDefault(uuid, 0);
+    }
+
+    public void setDisplayedHealth(UUID uuid, int hp) {
+        displayedHealth.put(uuid, Math.max(0, hp));
+    }
+
+    public int displayedHealthOf(UUID uuid) {
+        return displayedHealth.getOrDefault(uuid, 20);
     }
 
     public long phaseRemainingSeconds() {
@@ -1193,6 +1202,7 @@ public final class MatchEngine {
         alive.clear();
         spectators.clear();
         matchKills.clear();
+        displayedHealth.clear();
         participantNames.clear();
         combatTags.clear();
         deathLocations.clear();

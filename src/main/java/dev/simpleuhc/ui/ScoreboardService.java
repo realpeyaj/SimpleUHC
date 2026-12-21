@@ -53,6 +53,7 @@ public final class ScoreboardService {
         final Scoreboard board;
         final Objective objective;
         final String[] lastLines = new String[MAX_LINES];
+        final Map<String, Integer> lastShownHp = new HashMap<>();
         String lastTitle;
         int lastLineCount = 0;
         int lastBadgeVersion = -1;
@@ -239,28 +240,45 @@ public final class ScoreboardService {
             int currentBadgeVersion = teamManager.badgeVersion();
             if (state.lastBadgeVersion != currentBadgeVersion || state.lastInMatch != inMatch) {
                 syncNametags(state.board, cfg.nametags(), inMatch);
-                syncBelowNameHealth(state.board, cfg.nametags().showHealthBelowName(), inMatch);
                 state.lastBadgeVersion = currentBadgeVersion;
                 state.lastInMatch = inMatch;
             }
+            syncBelowNameHealth(state, cfg.nametags().showHealthBelowName(), inMatch);
         }
     }
 
-    private void syncBelowNameHealth(Scoreboard board, boolean enabled, boolean inMatch) {
+    private void syncBelowNameHealth(BoardState state, boolean enabled, boolean inMatch) {
+        Scoreboard board = state.board;
         Objective existing = board.getObjective(HEALTH_OBJECTIVE_NAME);
         if (!enabled || !inMatch) {
             if (existing != null) {
                 existing.unregister();
+                state.lastShownHp.clear();
             }
             return;
         }
-        if (existing == null) {
-            Objective hp = board.registerNewObjective(
+        Objective hpObj = existing;
+        if (hpObj == null) {
+            hpObj = board.registerNewObjective(
                 HEALTH_OBJECTIVE_NAME,
-                Criteria.HEALTH,
+                Criteria.DUMMY,
                 plugin.messages().parse("<red>♥</red>")
             );
-            hp.setDisplaySlot(DisplaySlot.BELOW_NAME);
+            hpObj.setDisplaySlot(DisplaySlot.BELOW_NAME);
+            state.lastShownHp.clear();
+        }
+        for (UUID aliveId : matchEngine.alive()) {
+            Player target = Bukkit.getPlayer(aliveId);
+            if (target == null || !target.isOnline()) {
+                continue;
+            }
+            String name = target.getName();
+            int hp = matchEngine.displayedHealthOf(aliveId);
+            Integer prev = state.lastShownHp.get(name);
+            if (prev == null || prev != hp) {
+                state.lastShownHp.put(name, hp);
+                hpObj.getScore(name).setScore(hp);
+            }
         }
     }
 

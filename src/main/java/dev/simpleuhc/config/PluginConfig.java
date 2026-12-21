@@ -413,7 +413,7 @@ public record PluginConfig(
             Math.max(5L, cfg.getLong("tablist.update-interval-ticks", 20L)),
             cfg.getString("tablist.header", "\n<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"),
             cfg.getString("tablist.footer", "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"),
-            cfg.getString("tablist.player-format", "{tag}<white>{name}</white>  <red>{hp}♥</red>")
+            cfg.getString("tablist.player-format", "{tag}<{name_color}>{name}</{name_color}>")
         );
 
         var actionBar = new ActionBar(

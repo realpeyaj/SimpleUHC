@@ -165,11 +165,16 @@ public final class MatchHudService {
         if (matchEngine.isSpectator(id)) {
             listNameRaw = "<dark_gray>[Spec]</dark_gray> <gray>" + player.getName() + "</gray>";
         } else {
+            int hp = Math.max(0, (int) Math.ceil(player.getHealth() + player.getAbsorptionAmount()));
+            matchEngine.setDisplayedHealth(id, hp);
             String tag = formatTeamTag(id, cfg.nametags());
-            int hp = Math.max(0, (int) Math.ceil(player.getHealth()));
+            String nameColor = cfg.nametags().colorPlayerName()
+                ? teamManager.badgeOf(id).map(TeamManager.MatchBadge::colorName).orElse("white")
+                : "white";
             listNameRaw = substitute(tabCfg.playerFormat(), Map.of(
                 "tag", tag,
                 "name", player.getName(),
+                "name_color", nameColor,
                 "hp", String.valueOf(hp)
             ));
         }
