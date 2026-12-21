@@ -35,6 +35,8 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -149,6 +151,44 @@ public final class MatchListener implements Listener {
             Location lobby = worldManager.getLobbySpawn(plugin.pluginConfig());
             if (lobby != null) {
                 event.setRespawnLocation(lobby);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onCommandPreprocess(PlayerCommandPreprocessEvent event) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        boolean inMatch = matchEngine.isParticipantOrSpectator(id) || matchEngine.isMatchWorld(player.getWorld());
+        if (!inMatch) {
+            return;
+        }
+        if (player.isOp() || player.hasPermission("simpleuhc.admin")) {
+            return;
+        }
+
+        String raw = event.getMessage().trim();
+        if (!raw.startsWith("/")) {
+            return;
+        }
+        String firstToken = raw.substring(1).split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        int colon = firstToken.indexOf(':');
+        String baseCommand = colon >= 0 ? firstToken.substring(colon + 1) : firstToken;
+
+        if (!plugin.pluginConfig().match().allowedCommands().contains(baseCommand)) {
+            event.setCancelled(true);
+            plugin.messages().send(player, "match.command-blocked");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        if (matchEngine.isParticipantOrSpectator(id) && !matchEngine.isMatchWorld(player.getWorld())) {
+            matchEngine.handlePlayerLeftMatchWorld(id);
+            if (plugin.pluginConfig().lobby().resetPlayerOnJoin()) {
+                matchEngine.resetPlayerForLobby(player);
             }
         }
     }

@@ -37,6 +37,9 @@ match:
   pvp-blocked: "<gray>PvP is disabled during grace period.</gray>"
   bow-hit: "<gold>{target}</gold> <gray>is at</gray> <red>{hp}♥</red>"
   spectating-joined: "<gray>Now spectating the active match.</gray>"
+  spectating-left: "<yellow>Stopped spectating and returned to lobby.</yellow>"
+  forfeited: "<yellow>You forfeited the match and returned to lobby.</yellow>"
+  command-blocked: "<red>Commands are disabled during a match.</red> <gray>Use</gray> <white>/uhc leave</white> <gray>to exit.</gray>"
   spectating-unavailable: "<red>No active match available to spectate.</red>"
   spectator-teammates-only: "<red>You can only spectate your teammates.</red>"
 

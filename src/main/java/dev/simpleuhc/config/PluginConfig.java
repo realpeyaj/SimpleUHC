@@ -63,6 +63,7 @@ public record PluginConfig(
         int reconnectGraceSeconds,
         int combatTagSeconds,
         List<StarterItem> starterItems,
+        Set<String> allowedCommands,
         int scatterMinDistance,
         int scatterMarginFromBorder,
         int scatterBatchSize,
@@ -271,6 +272,20 @@ public record PluginConfig(
             }
         }
 
+        Set<String> allowedCommands = new java.util.HashSet<>();
+        for (String cmd : cfg.getStringList("match.allowed-commands")) {
+            String clean = cmd.trim().toLowerCase(Locale.ROOT);
+            if (clean.startsWith("/")) {
+                clean = clean.substring(1);
+            }
+            if (!clean.isEmpty()) {
+                allowedCommands.add(clean);
+            }
+        }
+        if (allowedCommands.isEmpty()) {
+            allowedCommands.addAll(List.of("uhc", "simpleuhc", "team", "party", "tc"));
+        }
+
         var match = new Match(
             Math.max(0, cfg.getInt("match.grace-seconds", 600)),
             Math.max(0, cfg.getInt("match.final-heal-seconds", 300)),
@@ -279,6 +294,7 @@ public record PluginConfig(
             Math.max(0, cfg.getInt("match.reconnect-grace-seconds", 180)),
             Math.max(0, cfg.getInt("match.combat-tag-seconds", 15)),
             List.copyOf(starterItems),
+            Set.copyOf(allowedCommands),
             Math.max(16, cfg.getInt("match.scatter.min-distance", 100)),
             Math.max(10, cfg.getInt("match.scatter.margin-from-border", 40)),
             Math.max(1, cfg.getInt("match.scatter.batch-size", 6)),

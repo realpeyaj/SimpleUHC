@@ -197,14 +197,89 @@ public final class MatchEngine {
 
     public boolean leaveQueue(Player player) {
         Messages msg = plugin.messages();
-        if (!queue.remove(player.getUniqueId())) {
-            msg.send(player, "queue.not-in");
-            return false;
+        UUID id = player.getUniqueId();
+
+        if (queue.remove(id)) {
+            plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
+            msg.send(player, "queue.left");
+            evaluateCountdown();
+            return true;
         }
+
+        if (spectators.remove(id)) {
+            plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
+            sendToLobby(player);
+            msg.send(player, "match.spectating-left");
+            return true;
+        }
+
+        if (alive.contains(id) && phase.isActiveMatch()) {
+            forfeitMatch(player);
+            return true;
+        }
+
+        msg.send(player, "queue.not-in");
+        return false;
+    }
+
+    private void forfeitMatch(Player player) {
+        UUID id = player.getUniqueId();
+        if (!alive.remove(id)) {
+            return;
+        }
+        combatLogger.markReconnected(id);
+        CombatTag tag = combatTags.remove(id);
+        PluginConfig cfg = plugin.pluginConfig();
+
+        // Drop inventory on forfeit so combat-tagged players cannot deny loot
+        player.getScheduler().run(plugin, task -> {
+            if (isMatchWorld(player.getWorld())) {
+                Location dropLoc = player.getLocation();
+                for (ItemStack item : player.getInventory().getContents()) {
+                    if (item != null && !item.getType().isAir()) {
+                        dropLoc.getWorld().dropItemNaturally(dropLoc, item.clone());
+                    }
+                }
+                player.getInventory().clear();
+            }
+            sendToLobby(player);
+        }, null);
+
+        if (tag != null && System.currentTimeMillis() <= tag.expiresAtMillis() && !tag.attackerId().equals(id)) {
+            matchKills.merge(tag.attackerId(), 1, Integer::sum);
+            applyKillElo(tag.attackerId(), tag.attackerName(), id, player.getName(), cfg);
+            Player killerOnline = Bukkit.getPlayer(tag.attackerId());
+            if (killerOnline != null) {
+                plugin.sounds().play(killerOnline, SoundEffects.Cue.KILL);
+            }
+            broadcastMatch("match.eliminated-by", Map.of(
+                "victim", player.getName(),
+                "killer", tag.attackerName(),
+                "alive", String.valueOf(alive.size())
+            ));
+        } else {
+            PlayerStats stats = statsStore.getCached(id, player.getName());
+            int newElo = Math.max(cfg.elo().minElo(), stats.elo() - (cfg.elo().kFactor() / 4));
+            statsStore.update(stats.withDeath(newElo));
+            statsStore.flush(id);
+            broadcastMatch("match.eliminated", Map.of(
+                "victim", player.getName(),
+                "alive", String.valueOf(alive.size())
+            ));
+        }
+
         plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
-        msg.send(player, "queue.left");
-        evaluateCountdown();
-        return true;
+        plugin.messages().send(player, "match.forfeited");
+        checkWinCondition();
+    }
+
+    public void handlePlayerLeftMatchWorld(UUID uuid) {
+        spectators.remove(uuid);
+        if (phase.isActiveMatch() && phase != MatchPhase.SCATTERING && alive.remove(uuid)) {
+            combatLogger.markReconnected(uuid);
+            combatTags.remove(uuid);
+            checkWinCondition();
+        }
     }
 
     public void removeFromQueueQuietly(UUID uuid) {

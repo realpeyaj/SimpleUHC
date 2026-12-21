@@ -34,6 +34,17 @@ match:
   combat-tag-seconds: 15
   # Optional starter kit (e.g. ["COOKED_BEEF:16"]). Empty = pure vanilla.
   starter-items: []
+  # Commands non-OP players may run while inside a match (base command names, without '/').
+  allowed-commands:
+    - uhc
+    - simpleuhc
+    - team
+    - party
+    - tc
+    - msg
+    - tell
+    - r
+    - reply
   scatter:
     min-distance: 100
     margin-from-border: 40
