@@ -88,10 +88,9 @@ rules:
     speed-amplifier: 0
 
 scenarios:
-  # Pure vanilla UHC by default. Available: cutclean, hasteyboys, timber
-  default-enabled: []
-  allow-voting: true
-  max-voted: 3
+  default-enabled:
+    - cutclean
+    - hasteyboys
 
 lobby:
   protect-world: true
@@ -141,7 +140,7 @@ actionbar:
   update-interval-ticks: 10
   danger-edge-distance: 30
   match-format: "<dark_red>{arrow} 0,0</dark_red> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"
-  queued-format: "<dark_red>◆</dark_red> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>/uhc vote</white> <gray>for scenarios</gray>"
+  queued-format: "<dark_red>◆</dark_red> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>Waiting for players</white>"
   spectator-format: "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>"
 
 scoreboard:
@@ -182,7 +181,6 @@ sounds:
   kill: "entity.experience_orb.pickup:0.75:1.4, entity.experience_orb.pickup:0.8:1.85@2"
   elimination: "block.note_block.bass:0.5:0.75, block.note_block.bass:0.45:0.55@3"
   victory: "item.goat_horn.sound.1:0.8:1.05, block.note_block.chime:0.65:1.5@4"
-  vote: "ui.button.click:0.45:1.35"
   golden-head: "block.amethyst_block.chime:0.65:1.2, block.amethyst_block.chime:0.65:1.55@3"
 
 storage:

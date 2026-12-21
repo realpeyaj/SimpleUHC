@@ -18,7 +18,6 @@ import dev.simpleuhc.storage.SqliteStatsStore;
 import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.PlaceholderHook;
-import dev.simpleuhc.ui.ScenarioVoteMenu;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.world.MatchWorldManager;
@@ -70,8 +69,6 @@ public final class SimpleUHC extends JavaPlugin {
         this.scoreboardService = new ScoreboardService(this, matchEngine, teamManager, scenarioManager, statsStore);
         this.matchHudService = new MatchHudService(this, matchEngine, teamManager, scenarioManager, staffManager);
 
-        var voteMenu = new ScenarioVoteMenu(this, matchEngine, scenarioManager);
-
         var pm = Bukkit.getPluginManager();
         pm.registerEvents(new MatchListener(
             this, matchEngine, worldManager, teamManager,
@@ -79,9 +76,8 @@ public final class SimpleUHC extends JavaPlugin {
         ), this);
         pm.registerEvents(new ScenarioListener(matchEngine, scenarioManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
-        pm.registerEvents(voteMenu, this);
 
-        registerCommand("uhc", new UhcCommand(this, matchEngine, scenarioManager, statsStore, voteMenu));
+        registerCommand("uhc", new UhcCommand(this, matchEngine, scenarioManager, statsStore));
         registerCommand("team", new TeamCommand(this, teamManager));
         registerCommand("staff", new StaffCommand(this, staffManager));
 

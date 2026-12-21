@@ -104,9 +104,7 @@ public record PluginConfig(
     ) {}
 
     public record Scenarios(
-        Set<Scenario> defaultEnabled,
-        boolean allowVoting,
-        int maxVoted
+        Set<Scenario> defaultEnabled
     ) {}
 
     public record Lobby(
@@ -347,11 +345,7 @@ public record PluginConfig(
         for (String id : cfg.getStringList("scenarios.default-enabled")) {
             Scenario.byId(id).ifPresent(defaults::add);
         }
-        var scenarios = new Scenarios(
-            Set.copyOf(defaults),
-            cfg.getBoolean("scenarios.allow-voting", true),
-            Math.max(0, cfg.getInt("scenarios.max-voted", 3))
-        );
+        var scenarios = new Scenarios(Set.copyOf(defaults));
 
         var lobby = new Lobby(
             cfg.getBoolean("lobby.protect-world", true),
@@ -403,7 +397,7 @@ public record PluginConfig(
             Math.max(5L, cfg.getLong("actionbar.update-interval-ticks", 10L)),
             Math.max(5, cfg.getInt("actionbar.danger-edge-distance", 30)),
             cfg.getString("actionbar.match-format", "<gold>{arrow} 0,0</gold> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"),
-            cfg.getString("actionbar.queued-format", "<gold>◆</gold> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>/uhc vote</white> <gray>for scenarios</gray>"),
+            cfg.getString("actionbar.queued-format", "<dark_red>◆</dark_red> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>Waiting for players</white>"),
             cfg.getString("actionbar.spectator-format", "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>")
         );
 

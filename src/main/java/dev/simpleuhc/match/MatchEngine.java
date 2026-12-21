@@ -391,7 +391,6 @@ public final class MatchEngine {
         PluginConfig cfg = plugin.pluginConfig();
         phase = MatchPhase.PREPARING;
         lobbyCountdown = -1;
-        scenarioManager.finalizeVotes(cfg);
         displayedBorderDiameter = cfg.border().initialDiameter();
 
         boolean instant = worldManager.isStandbyReady();

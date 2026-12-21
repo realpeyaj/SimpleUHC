@@ -58,12 +58,9 @@ team:
   chat-toggled: "<aqua>Team chat</aqua> <white>{state}</white><aqua>.</aqua>"
 
 scenarios:
-  voted: "<green>Voted for</green> <gold>{scenario}</gold> <dark_gray>(</dark_gray><yellow>{votes} votes</yellow><dark_gray>)</dark_gray>"
-  unvoted: "<yellow>Removed vote for</yellow> <gold>{scenario}</gold><yellow>.</yellow>"
-  voting-closed: "<red>Scenario voting is only open in the lobby.</red>"
   unknown: "<red>Unknown scenario:</red> <white>{name}</white>"
   toggled: "<gold>{scenario}</gold> <gray>is now</gray> {state}<gray>.</gray>"
-  list-header: "<gold><bold>Scenarios</bold></gold> <dark_gray>│</dark_gray> <gray>Active:</gray> <white>{active}</white>"
+  list-header: "<dark_red><bold>Scenarios</bold></dark_red> <dark_gray>│</dark_gray> <gray>Active:</gray> <white>{active}</white>"
 
 staff:
   mode-enabled: "<aqua>Staff mode enabled.</aqua>"

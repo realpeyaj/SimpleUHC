@@ -1,26 +1,21 @@
 package dev.simpleuhc.scenario;
 
-import org.bukkit.Material;
-
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 
 public enum Scenario {
-    CUTCLEAN("cutclean", "CutClean", "Ores drop smelted and food drops cooked.", Material.IRON_INGOT),
-    HASTEYBOYS("hasteyboys", "HasteyBoys", "Crafted tools get Efficiency III and Unbreaking I.", Material.GOLDEN_PICKAXE),
-    TIMBER("timber", "Timber", "Breaking a log chops down the entire tree.", Material.OAK_LOG);
+    CUTCLEAN("cutclean", "CutClean", "Ores drop smelted and food drops cooked."),
+    HASTEYBOYS("hasteyboys", "HasteyBoys", "Crafted tools get Efficiency III and Unbreaking I.");
 
     private final String id;
     private final String displayName;
     private final String description;
-    private final Material icon;
 
-    Scenario(String id, String displayName, String description, Material icon) {
+    Scenario(String id, String displayName, String description) {
         this.id = id;
         this.displayName = displayName;
         this.description = description;
-        this.icon = icon;
     }
 
     public String id() {
@@ -33,10 +28,6 @@ public enum Scenario {
 
     public String description() {
         return description;
-    }
-
-    public Material icon() {
-        return icon;
     }
 
     public static Optional<Scenario> byId(String input) {

@@ -9,8 +9,6 @@ import dev.simpleuhc.scenario.Scenario;
 import dev.simpleuhc.scenario.ScenarioManager;
 import dev.simpleuhc.storage.PlayerStats;
 import dev.simpleuhc.storage.StatsStore;
-import dev.simpleuhc.ui.ScenarioVoteMenu;
-import dev.simpleuhc.ui.SoundEffects;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -28,34 +26,31 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "start", "stop", "vote", "scenarios", "stats", "top", "setlobby", "spawnnpc", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "start", "stop", "scenarios", "stats", "top", "setlobby", "spawnnpc", "reload", "debug"
     );
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
     private final ScenarioManager scenarioManager;
     private final StatsStore statsStore;
-    private final ScenarioVoteMenu voteMenu;
 
     public UhcCommand(
         SimpleUHC plugin,
         MatchEngine matchEngine,
         ScenarioManager scenarioManager,
-        StatsStore statsStore,
-        ScenarioVoteMenu voteMenu
+        StatsStore statsStore
     ) {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
         this.scenarioManager = scenarioManager;
         this.statsStore = statsStore;
-        this.voteMenu = voteMenu;
     }
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         Messages msg = plugin.messages();
         if (args.length == 0) {
-            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|vote|scenarios|stats|top|start|stop|debug></gray>"));
+            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|start|stop|debug></gray>"));
             return true;
         }
 
@@ -103,7 +98,6 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     sender.sendMessage(msg.parse("<gray>No active match to stop.</gray>"));
                 }
             }
-            case "vote" -> handleVote(sender, args, msg);
             case "scenarios" -> handleScenarios(sender, args, msg);
             case "stats" -> handleStats(sender, args, msg);
             case "top" -> handleTop(sender, msg);
@@ -151,41 +145,6 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private void handleVote(CommandSender sender, String[] args, Messages msg) {
-        if (!(sender instanceof Player player)) {
-            msg.send(sender, "general.players-only");
-            return;
-        }
-        if (!player.hasPermission("simpleuhc.vote")) {
-            msg.send(sender, "general.no-permission");
-            return;
-        }
-        if (matchEngine.phase() != MatchPhase.LOBBY || !plugin.pluginConfig().scenarios().allowVoting()) {
-            msg.send(sender, "scenarios.voting-closed");
-            return;
-        }
-        if (args.length < 2) {
-            voteMenu.open(player);
-            return;
-        }
-        Optional<Scenario> opt = Scenario.byId(args[1]);
-        if (opt.isEmpty()) {
-            msg.send(sender, "scenarios.unknown", Map.of("name", args[1]));
-            return;
-        }
-        Scenario scenario = opt.get();
-        boolean added = scenarioManager.toggleVote(player.getUniqueId(), scenario);
-        plugin.sounds().play(player, SoundEffects.Cue.VOTE);
-        if (added) {
-            msg.send(player, "scenarios.voted", Map.of(
-                "scenario", scenario.displayName(),
-                "votes", String.valueOf(scenarioManager.voteCount(scenario))
-            ));
-        } else {
-            msg.send(player, "scenarios.unvoted", Map.of("scenario", scenario.displayName()));
-        }
-    }
-
     private void handleScenarios(CommandSender sender, String[] args, Messages msg) {
         if (args.length >= 3 && args[1].equalsIgnoreCase("toggle")) {
             if (!sender.hasPermission("simpleuhc.host")) {
@@ -210,9 +169,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         )));
         for (Scenario s : Scenario.values()) {
             String marker = scenarioManager.isActive(s) ? "<green>●</green>" : "<dark_gray>○</dark_gray>";
-            int votes = scenarioManager.voteCount(s);
-            String voteSuffix = votes > 0 ? " <yellow>(" + votes + " votes)</yellow>" : "";
-            sender.sendMessage(msg.parse(" " + marker + " <white>" + s.displayName() + "</white> <dark_gray>-</dark_gray> <gray>" + s.description() + "</gray>" + voteSuffix));
+            sender.sendMessage(msg.parse(" " + marker + " <white>" + s.displayName() + "</white> <dark_gray>-</dark_gray> <gray>" + s.description() + "</gray>"));
         }
     }
 
@@ -310,10 +267,6 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
             return SUBCOMMANDS.stream().filter(s -> s.startsWith(prefix)).toList();
-        }
-        if (args.length == 2 && args[0].equalsIgnoreCase("vote")) {
-            String prefix = args[1].toLowerCase(Locale.ROOT);
-            return Arrays.stream(Scenario.values()).map(Scenario::id).filter(id -> id.startsWith(prefix)).toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("scenarios")) {
             return List.of("toggle");

@@ -32,7 +32,6 @@ public final class SoundEffects {
         KILL("kill"),
         ELIMINATION("elimination"),
         VICTORY("victory"),
-        VOTE("vote"),
         GOLDEN_HEAD("golden-head");
 
         private final String key;

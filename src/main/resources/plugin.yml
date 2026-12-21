@@ -10,7 +10,7 @@ softdepend: [PlaceholderAPI, Worlds]
 commands:
   uhc:
     description: Manage UHC queue, matches, scenarios, and admin controls.
-    usage: /uhc <join|leave|start|stop|vote|scenarios|stats|top|setlobby|reload|debug>
+    usage: /uhc <join|leave|toggle|spectate|start|stop|scenarios|stats|top|setlobby|spawnnpc|reload|debug>
     aliases: [simpleuhc]
   team:
     description: Manage UHC teams and team chat.
@@ -34,6 +34,3 @@ permissions:
   simpleuhc.staff:
     description: Access staff mode, vanish, ore alerts, and inventory inspection.
     default: op
-  simpleuhc.vote:
-    description: Vote for scenarios in the lobby.
-    default: true
