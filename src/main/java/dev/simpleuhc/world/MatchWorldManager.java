@@ -9,6 +9,7 @@ import org.bukkit.GameRules;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldCreator;
@@ -319,10 +320,16 @@ public final class MatchWorldManager {
         AtomicInteger lastReportedBucket = new AtomicInteger(-1);
         int batchSize = config.worlds().pregenChunksPerBatch();
         long interval = config.worlds().pregenBatchIntervalTicks();
+        String worldName = world.getName();
 
         Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
             if (done.isDone()) {
                 task.cancel();
+                return;
+            }
+            if (Bukkit.getWorld(worldName) == null) {
+                task.cancel();
+                done.completeExceptionally(new IllegalStateException("World unloaded during pre-generation: " + worldName));
                 return;
             }
             if (queue.isEmpty()) {
@@ -362,11 +369,37 @@ public final class MatchWorldManager {
             }
             Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
                 int y = world.getHighestBlockYAt(x, z);
+                // Descend through leaves/vines so players don't spawn atop tall WWOO tree canopies
+                while (y > world.getMinHeight() + 1) {
+                    Material current = world.getBlockAt(x, y, z).getType();
+                    if (current.isAir() || Tag.LEAVES.isTagged(current) || current == Material.VINE) {
+                        y--;
+                    } else {
+                        break;
+                    }
+                }
+
                 Block surface = world.getBlockAt(x, y, z);
                 Material type = surface.getType();
                 if (type == Material.LAVA || type == Material.WATER || type == Material.MAGMA_BLOCK
-                    || type == Material.CACTUS || type == Material.POWDER_SNOW) {
-                    surface.setType(Material.STONE, false);
+                    || type == Material.CACTUS || type == Material.POWDER_SNOW || !type.isSolid()) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            Block pad = world.getBlockAt(x + dx, y, z + dz);
+                            if (Bukkit.isOwnedByCurrentRegion(pad.getLocation())) {
+                                pad.setType(Material.STONE, false);
+                            }
+                        }
+                    }
+                }
+                // Clear headroom so players never suffocate in foliage
+                Block feet = world.getBlockAt(x, y + 1, z);
+                Block head = world.getBlockAt(x, y + 2, z);
+                if (!feet.getType().isAir()) {
+                    feet.setType(Material.AIR, false);
+                }
+                if (!head.getType().isAir()) {
+                    head.setType(Material.AIR, false);
                 }
                 future.complete(new Location(world, x + 0.5, y + 1.0, z + 0.5));
             });

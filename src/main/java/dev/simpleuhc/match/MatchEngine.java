@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -57,6 +58,7 @@ public final class MatchEngine {
     private final Map<UUID, CombatTag> combatTags = new ConcurrentHashMap<>();
     private final Map<UUID, Location> deathLocations = new ConcurrentHashMap<>();
 
+    private final AtomicBoolean cleaningUp = new AtomicBoolean(false);
     private volatile MatchPhase phase = MatchPhase.LOBBY;
     private volatile MatchWorldManager.MatchWorlds matchWorlds;
     private volatile int lobbyCountdown = -1;
@@ -64,6 +66,7 @@ public final class MatchEngine {
     private volatile long graceElapsedSeconds = 0L;
     private volatile boolean finalHealApplied = false;
     private volatile boolean soloTestMatch = false;
+    private volatile long scatterImmunityUntilMillis = 0L;
     private volatile int borderStageIndex = 0;
     private volatile boolean borderPaused = false;
     private volatile double displayedBorderDiameter;
@@ -130,6 +133,14 @@ public final class MatchEngine {
 
     public boolean isParticipantOrSpectator(UUID uuid) {
         return alive.contains(uuid) || spectators.contains(uuid);
+    }
+
+    public boolean isDisconnectedParticipant(UUID uuid) {
+        return combatLogger.isDisconnected(uuid);
+    }
+
+    public boolean isScatterProtected() {
+        return phase == MatchPhase.SCATTERING || System.currentTimeMillis() < scatterImmunityUntilMillis;
     }
 
     public boolean isMatchWorld(World world) {
@@ -505,6 +516,7 @@ public final class MatchEngine {
         phase = MatchPhase.GRACE;
         phaseRemainingSeconds = cfg.match().graceSeconds();
         graceElapsedSeconds = 0L;
+        scatterImmunityUntilMillis = System.currentTimeMillis() + 5_000L;
         finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() >= cfg.match().graceSeconds();
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
         showMatchTitle("<dark_red><bold>SIMPLE UHC</bold></dark_red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
@@ -797,7 +809,7 @@ public final class MatchEngine {
         PlayerStats stats = statsStore.getCached(uuid, name);
         int newElo = Math.max(cfg.elo().minElo(), stats.elo() - (cfg.elo().kFactor() / 2));
         statsStore.update(stats.withDeath(newElo));
-        statsStore.flush(uuid);
+        statsStore.evict(uuid);
         broadcastMatch("match.eliminated", Map.of(
             "victim", name,
             "alive", String.valueOf(alive.size())
@@ -881,6 +893,9 @@ public final class MatchEngine {
     }
 
     private void endMatchCleanupNow() {
+        if (!cleaningUp.compareAndSet(false, true)) {
+            return;
+        }
         MatchWorldManager.MatchWorlds oldWorlds = this.matchWorlds;
         this.matchWorlds = null;
         clearMatchState();
@@ -904,24 +919,18 @@ public final class MatchEngine {
         }
 
         CompletableFuture.allOf(teleports.toArray(CompletableFuture[]::new)).whenComplete((ignored, err) -> {
+            Runnable finish = () -> Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                phase = MatchPhase.LOBBY;
+                cleaningUp.set(false);
+                scenarioManager.resetToDefaults(plugin.pluginConfig());
+                displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+                worldManager.prewarmStandby(plugin.pluginConfig());
+                evaluateCountdown();
+            });
             if (oldWorlds != null) {
-                worldManager.unloadAndDelete(oldWorlds).whenComplete((u, uErr) ->
-                    Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                        phase = MatchPhase.LOBBY;
-                        scenarioManager.resetToDefaults(plugin.pluginConfig());
-                        displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
-                        worldManager.prewarmStandby(plugin.pluginConfig());
-                        evaluateCountdown();
-                    })
-                );
+                worldManager.unloadAndDelete(oldWorlds).whenComplete((u, uErr) -> finish.run());
             } else {
-                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                    phase = MatchPhase.LOBBY;
-                    scenarioManager.resetToDefaults(plugin.pluginConfig());
-                    displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
-                    worldManager.prewarmStandby(plugin.pluginConfig());
-                    evaluateCountdown();
-                });
+                finish.run();
             }
         });
     }
@@ -932,6 +941,11 @@ public final class MatchEngine {
     }
 
     private void clearMatchState() {
+        for (UUID id : alive) {
+            if (Bukkit.getPlayer(id) == null) {
+                statsStore.evict(id);
+            }
+        }
         alive.clear();
         spectators.clear();
         matchKills.clear();
@@ -948,6 +962,7 @@ public final class MatchEngine {
         graceElapsedSeconds = 0L;
         finalHealApplied = false;
         soloTestMatch = false;
+        scatterImmunityUntilMillis = 0L;
         borderStageIndex = 0;
         borderPaused = false;
         borderLerpDurationMillis = 0L;

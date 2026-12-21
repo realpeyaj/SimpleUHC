@@ -2,6 +2,7 @@ package dev.simpleuhc.command;
 
 import dev.simpleuhc.SimpleUHC;
 import dev.simpleuhc.config.Messages;
+import dev.simpleuhc.match.MatchPhase;
 import dev.simpleuhc.match.TeamManager;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -46,7 +47,14 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        switch (args[0].toLowerCase(Locale.ROOT)) {
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        boolean locked = plugin.matchEngine().phase() != MatchPhase.LOBBY;
+        if (locked && (sub.equals("create") || sub.equals("invite") || sub.equals("accept") || sub.equals("leave"))) {
+            msg.send(player, "queue.match-running");
+            return true;
+        }
+
+        switch (sub) {
             case "create" -> {
                 String name = args.length >= 2 ? args[1] : player.getName();
                 Optional<TeamManager.UhcTeam> created = teamManager.createTeam(player.getUniqueId(), name);

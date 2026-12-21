@@ -29,12 +29,14 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -108,7 +110,9 @@ public final class MatchListener implements Listener {
         matchHudService.detach(id);
         staffManager.handleQuit(id);
         matchEngine.handleDisconnect(player);
-        statsStore.evict(id);
+        if (!matchEngine.isDisconnectedParticipant(id)) {
+            statsStore.evict(id);
+        }
     }
 
     @EventHandler(priority = EventPriority.LOW)
@@ -141,10 +145,13 @@ public final class MatchListener implements Listener {
         UUID id = player.getUniqueId();
         Location deathLoc = matchEngine.consumeDeathLocation(id);
 
-        if (matchEngine.isSpectator(id) && deathLoc != null && deathLoc.getWorld() != null) {
-            event.setRespawnLocation(deathLoc);
-            player.getScheduler().runDelayed(plugin, t -> player.setGameMode(GameMode.SPECTATOR), null, 1L);
-            return;
+        if (matchEngine.isSpectator(id)) {
+            Location safeSpectate = resolveValidSpectatorRespawn(deathLoc);
+            if (safeSpectate != null) {
+                event.setRespawnLocation(safeSpectate);
+                player.getScheduler().runDelayed(plugin, t -> player.setGameMode(GameMode.SPECTATOR), null, 1L);
+                return;
+            }
         }
 
         if (deathLoc != null || matchEngine.isMatchWorld(player.getWorld())) {
@@ -250,9 +257,16 @@ public final class MatchListener implements Listener {
         PluginConfig cfg = plugin.pluginConfig();
         if (cfg.lobby().protectWorld() && worldManager.isLobbyWorld(player.getWorld(), cfg)) {
             event.setCancelled(true);
+            if (event.getCause() == EntityDamageEvent.DamageCause.VOID) {
+                Location spawn = worldManager.getLobbySpawn(cfg);
+                if (spawn != null) {
+                    player.teleportAsync(spawn);
+                }
+            }
             return;
         }
-        if (matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.phase() == MatchPhase.ENDED) {
+        if (matchEngine.isMatchWorld(player.getWorld())
+            && (matchEngine.isScatterProtected() || matchEngine.phase() == MatchPhase.ENDED)) {
             event.setCancelled(true);
         }
     }
@@ -397,10 +411,76 @@ public final class MatchListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
         Player player = event.getPlayer();
-        if (isProtectedLobbyAction(player, event.getBlock().getWorld(), plugin.pluginConfig())
+        Block block = event.getBlock();
+        if (isProtectedLobbyAction(player, block.getWorld(), plugin.pluginConfig())
             || (matchEngine.phase() == MatchPhase.SCATTERING && matchEngine.isAlive(player.getUniqueId()))) {
             event.setCancelled(true);
+            return;
         }
+        if (block.getType() == Material.TNT && isGraceIpvpHazard(player, block.getLocation())) {
+            event.setCancelled(true);
+            plugin.messages().send(player, "match.pvp-blocked");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBucketEmpty(PlayerBucketEmptyEvent event) {
+        if (event.getBucket() != Material.LAVA_BUCKET) {
+            return;
+        }
+        Player player = event.getPlayer();
+        if (isGraceIpvpHazard(player, event.getBlock().getLocation())) {
+            event.setCancelled(true);
+            plugin.messages().send(player, "match.pvp-blocked");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockIgnite(BlockIgniteEvent event) {
+        Player player = event.getPlayer();
+        if (player == null) {
+            return;
+        }
+        if (isGraceIpvpHazard(player, event.getBlock().getLocation())) {
+            event.setCancelled(true);
+            plugin.messages().send(player, "match.pvp-blocked");
+        }
+    }
+
+    private boolean isGraceIpvpHazard(Player actor, Location loc) {
+        if (matchEngine.phase() != MatchPhase.GRACE || !matchEngine.isMatchWorld(loc.getWorld())) {
+            return false;
+        }
+        UUID actorId = actor.getUniqueId();
+        for (Player nearby : loc.getWorld().getNearbyPlayers(loc, 6.0)) {
+            UUID otherId = nearby.getUniqueId();
+            if (!otherId.equals(actorId)
+                && matchEngine.isAlive(otherId)
+                && !teamManager.areTeammates(actorId, otherId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Location resolveValidSpectatorRespawn(Location deathLoc) {
+        var worlds = matchEngine.matchWorlds();
+        if (worlds == null) {
+            return null;
+        }
+        if (deathLoc != null && deathLoc.getWorld() != null) {
+            World w = Bukkit.getWorld(deathLoc.getWorld().getName());
+            boolean closedNether = worlds.nether() != null
+                && w != null
+                && w.getUID().equals(worlds.nether().getUID())
+                && matchEngine.phase() == MatchPhase.MEETUP
+                && plugin.pluginConfig().worlds().evacuateNetherBeforeMeetup();
+            if (w != null && !closedNether) {
+                return deathLoc;
+            }
+        }
+        World overworld = worlds.overworld();
+        return overworld != null ? new Location(overworld, 0.5, 100.0, 0.5) : null;
     }
 
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
