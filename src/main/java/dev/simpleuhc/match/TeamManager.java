@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class TeamManager {
 
@@ -66,6 +67,7 @@ public final class TeamManager {
     private final Map<UUID, Set<String>> pendingInvites = new ConcurrentHashMap<>();
     private final Set<UUID> teamChatToggled = ConcurrentHashMap.newKeySet();
     private final Map<UUID, MatchBadge> matchBadges = new ConcurrentHashMap<>();
+    private final AtomicInteger badgeVersion = new AtomicInteger(0);
 
     public Optional<UhcTeam> teamOf(UUID playerId) {
         return Optional.ofNullable(playerTeams.get(playerId));
@@ -212,6 +214,11 @@ public final class TeamManager {
                 matchBadges.put(member, badge);
             }
         }
+        badgeVersion.incrementAndGet();
+    }
+
+    public int badgeVersion() {
+        return badgeVersion.get();
     }
 
     public Optional<MatchBadge> badgeOf(UUID playerId) {
@@ -223,7 +230,10 @@ public final class TeamManager {
     }
 
     public void clearMatchBadges() {
-        matchBadges.clear();
+        if (!matchBadges.isEmpty()) {
+            matchBadges.clear();
+            badgeVersion.incrementAndGet();
+        }
     }
 
     public void clearAll() {
@@ -231,6 +241,6 @@ public final class TeamManager {
         playerTeams.clear();
         pendingInvites.clear();
         teamChatToggled.clear();
-        matchBadges.clear();
+        clearMatchBadges();
     }
 }

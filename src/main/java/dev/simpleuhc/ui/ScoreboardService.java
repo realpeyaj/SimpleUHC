@@ -23,8 +23,10 @@ import org.bukkit.scoreboard.ScoreboardManager;
 import org.bukkit.scoreboard.Team;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,12 +34,35 @@ import java.util.logging.Level;
 
 /**
  * Per-player minimalist sidebar updated on Canvas/Folia's GlobalRegionScheduler
- * (Canvas enforces ensureGlobalTickThread on Scoreboard mutations).
+ * with diff-caching so unchanged lines and nametags emit zero packets or MiniMessage parses.
  */
 public final class ScoreboardService {
 
     private static final String OBJECTIVE_NAME = "simpleuhc_sb";
     private static final int MAX_LINES = 15;
+    private static final String[] ROW_KEYS = new String[MAX_LINES];
+
+    static {
+        for (int i = 0; i < MAX_LINES; i++) {
+            ROW_KEYS[i] = "r" + (i < 10 ? "0" : "") + i;
+        }
+    }
+
+    private static final class BoardState {
+        final Scoreboard board;
+        final Objective objective;
+        final String[] lastLines = new String[MAX_LINES];
+        String lastTitle;
+        int lastLineCount = 0;
+        int lastBadgeVersion = -1;
+        boolean lastInMatch = false;
+
+        BoardState(Scoreboard board, Objective objective, String title) {
+            this.board = board;
+            this.objective = objective;
+            this.lastTitle = title;
+        }
+    }
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
@@ -45,7 +70,7 @@ public final class ScoreboardService {
     private final ScenarioManager scenarioManager;
     private final StatsStore statsStore;
     private final Set<UUID> tracked = ConcurrentHashMap.newKeySet();
-    private final Map<UUID, Scoreboard> boards = new ConcurrentHashMap<>();
+    private final Map<UUID, BoardState> states = new ConcurrentHashMap<>();
     private ScheduledTask globalTask;
     private volatile boolean unsupportedWarned = false;
 
@@ -78,7 +103,7 @@ public final class ScoreboardService {
 
     public void detach(UUID uuid) {
         tracked.remove(uuid);
-        boards.remove(uuid);
+        states.remove(uuid);
     }
 
     public void reattachAll() {
@@ -98,7 +123,7 @@ public final class ScoreboardService {
             globalTask = null;
         }
         tracked.clear();
-        boards.clear();
+        states.clear();
     }
 
     private void ensureTaskRunning() {
@@ -126,14 +151,14 @@ public final class ScoreboardService {
         PluginConfig cfg = plugin.pluginConfig();
         PluginConfig.Scoreboard sbCfg = cfg.scoreboard();
 
-        Scoreboard board = boards.get(player.getUniqueId());
-        if (board == null) {
+        BoardState state = states.get(player.getUniqueId());
+        if (state == null) {
             try {
                 ScoreboardManager manager = Bukkit.getScoreboardManager();
                 if (manager == null) {
                     return;
                 }
-                board = manager.getNewScoreboard();
+                Scoreboard board = manager.getNewScoreboard();
                 Objective obj = board.registerNewObjective(
                     OBJECTIVE_NAME,
                     Criteria.DUMMY,
@@ -143,11 +168,11 @@ public final class ScoreboardService {
                 if (sbCfg.hideNumbers()) {
                     obj.numberFormat(NumberFormat.blank());
                 }
-                boards.put(player.getUniqueId(), board);
-                Scoreboard assigned = board;
+                state = new BoardState(board, obj, sbCfg.title());
+                states.put(player.getUniqueId(), state);
                 player.getScheduler().run(plugin, task -> {
                     try {
-                        player.setScoreboard(assigned);
+                        player.setScoreboard(board);
                     } catch (UnsupportedOperationException | IllegalStateException e) {
                         if (!unsupportedWarned) {
                             unsupportedWarned = true;
@@ -166,13 +191,9 @@ public final class ScoreboardService {
             }
         }
 
-        Objective objective = board.getObjective(OBJECTIVE_NAME);
-        if (objective == null) {
-            return;
-        }
-        objective.displayName(plugin.messages().parse(sbCfg.title()));
-        if (sbCfg.hideNumbers()) {
-            objective.numberFormat(NumberFormat.blank());
+        if (!Objects.equals(state.lastTitle, sbCfg.title())) {
+            state.objective.displayName(plugin.messages().parse(sbCfg.title()));
+            state.lastTitle = sbCfg.title();
         }
 
         boolean inMatch = matchEngine.phase().isActiveMatch() || matchEngine.phase() == MatchPhase.ENDED;
@@ -180,23 +201,32 @@ public final class ScoreboardService {
         Map<String, String> placeholders = buildPlaceholders(player, cfg);
 
         int count = Math.min(MAX_LINES, templates.size());
-        for (int i = 0; i < MAX_LINES; i++) {
-            String key = "r" + (i < 10 ? "0" : "") + i;
-            if (i < count) {
-                String line = templates.get(i);
-                Component rendered = line.isEmpty()
+        boolean countChanged = count != state.lastLineCount;
+        for (int i = 0; i < count; i++) {
+            String renderedRaw = applyPlaceholders(templates.get(i), placeholders);
+            if (countChanged || !Objects.equals(state.lastLines[i], renderedRaw)) {
+                state.lastLines[i] = renderedRaw;
+                Component component = renderedRaw.isEmpty()
                     ? Component.text(" ".repeat(i + 1))
-                    : plugin.messages().parse(line, placeholders);
-                Score score = objective.getScore(key);
-                score.customName(rendered);
+                    : plugin.messages().parse(renderedRaw);
+                Score score = state.objective.getScore(ROW_KEYS[i]);
+                score.customName(component);
                 score.setScore(count - i);
-            } else {
-                board.resetScores(key);
             }
         }
+        for (int i = count; i < state.lastLineCount; i++) {
+            state.board.resetScores(ROW_KEYS[i]);
+            state.lastLines[i] = null;
+        }
+        state.lastLineCount = count;
 
         if (cfg.nametags().enabled()) {
-            syncNametags(board, cfg.nametags(), inMatch);
+            int currentBadgeVersion = teamManager.badgeVersion();
+            if (state.lastBadgeVersion != currentBadgeVersion || state.lastInMatch != inMatch) {
+                syncNametags(state.board, cfg.nametags(), inMatch);
+                state.lastBadgeVersion = currentBadgeVersion;
+                state.lastInMatch = inMatch;
+            }
         }
     }
 
@@ -211,7 +241,7 @@ public final class ScoreboardService {
         }
 
         Map<UUID, TeamManager.MatchBadge> badges = teamManager.allBadges();
-        Set<String> activeTeamKeys = new java.util.HashSet<>();
+        Set<String> activeTeamKeys = new HashSet<>();
 
         for (var entry : badges.entrySet()) {
             Player target = Bukkit.getPlayer(entry.getKey());
@@ -279,5 +309,16 @@ public final class ScoreboardService {
         map.put("team", teamName);
         map.put("scenarios", scenarioManager.formatActiveList());
         return map;
+    }
+
+    private static String applyPlaceholders(String template, Map<String, String> placeholders) {
+        if (template.isEmpty() || template.indexOf('{') < 0) {
+            return template;
+        }
+        String result = template;
+        for (var entry : placeholders.entrySet()) {
+            result = result.replace("{" + entry.getKey() + "}", entry.getValue());
+        }
+        return result;
     }
 }

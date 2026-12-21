@@ -10,6 +10,9 @@ import org.bukkit.entity.Player;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Plays minimalist, layered sound cues strictly on each player's EntityScheduler.
@@ -41,6 +44,7 @@ public final class SoundEffects {
     }
 
     private final SimpleUHC plugin;
+    private final Map<String, Optional<Sound>> soundCache = new ConcurrentHashMap<>();
 
     public SoundEffects(SimpleUHC plugin) {
         this.plugin = plugin;
@@ -105,11 +109,13 @@ public final class SoundEffects {
         }
     }
 
-    private static Sound resolveSound(String raw) {
-        String normalized = raw.trim().toLowerCase(Locale.ROOT);
-        NamespacedKey key = normalized.contains(":")
-            ? NamespacedKey.fromString(normalized)
-            : NamespacedKey.minecraft(normalized);
-        return key != null ? Registry.SOUNDS.get(key) : null;
+    private Sound resolveSound(String raw) {
+        return soundCache.computeIfAbsent(raw, keyStr -> {
+            String normalized = keyStr.trim().toLowerCase(Locale.ROOT);
+            NamespacedKey key = normalized.contains(":")
+                ? NamespacedKey.fromString(normalized)
+                : NamespacedKey.minecraft(normalized);
+            return Optional.ofNullable(key != null ? Registry.SOUNDS.get(key) : null);
+        }).orElse(null);
     }
 }

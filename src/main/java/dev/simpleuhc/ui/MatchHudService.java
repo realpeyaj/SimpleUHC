@@ -15,17 +15,26 @@ import org.bukkit.entity.Player;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Manages arena-only Tablist overrides (leaving TAB untouched in lobby) and
- * non-redundant contextual ActionBars strictly on each player's EntityScheduler.
+ * diff-cached contextual ActionBars strictly on each player's EntityScheduler.
  */
 public final class MatchHudService {
 
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
+
+    private static final class HudCache {
+        String lastHeader;
+        String lastFooter;
+        String lastListName;
+        String lastActionBarRaw;
+        Component lastActionBarComponent;
+    }
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
@@ -35,6 +44,7 @@ public final class MatchHudService {
 
     private final Map<UUID, ScheduledTask> actionBarTasks = new ConcurrentHashMap<>();
     private final Map<UUID, ScheduledTask> tabTasks = new ConcurrentHashMap<>();
+    private final Map<UUID, HudCache> caches = new ConcurrentHashMap<>();
     private final Set<UUID> tabOverridden = ConcurrentHashMap.newKeySet();
 
     public MatchHudService(
@@ -54,6 +64,7 @@ public final class MatchHudService {
     public void attach(Player player) {
         UUID id = player.getUniqueId();
         detach(id);
+        caches.put(id, new HudCache());
 
         PluginConfig cfg = plugin.pluginConfig();
         if (cfg.actionBar().enabled()) {
@@ -76,6 +87,7 @@ public final class MatchHudService {
                 () -> {
                     tabTasks.remove(id);
                     tabOverridden.remove(id);
+                    caches.remove(id);
                 },
                 5L,
                 cfg.tablist().updateIntervalTicks()
@@ -96,6 +108,7 @@ public final class MatchHudService {
             tab.cancel();
         }
         tabOverridden.remove(uuid);
+        caches.remove(uuid);
     }
 
     public void reattachAll() {
@@ -115,23 +128,20 @@ public final class MatchHudService {
         actionBarTasks.clear();
         tabTasks.clear();
         tabOverridden.clear();
+        caches.clear();
     }
 
     private void updateTablist(Player player) {
         PluginConfig cfg = plugin.pluginConfig();
         PluginConfig.Tablist tabCfg = cfg.tablist();
-        if (!tabCfg.enabled()) {
+        if (!tabCfg.enabled() || !matchEngine.isMatchWorld(player.getWorld())) {
             restoreLobbyTab(player);
             return;
         }
 
-        boolean inMatchWorld = matchEngine.isMatchWorld(player.getWorld());
-        if (!inMatchWorld) {
-            restoreLobbyTab(player);
-            return;
-        }
-
-        tabOverridden.add(player.getUniqueId());
+        UUID id = player.getUniqueId();
+        tabOverridden.add(id);
+        HudCache cache = caches.computeIfAbsent(id, k -> new HudCache());
 
         Map<String, String> headerVars = Map.of(
             "phase", matchEngine.phase().label(),
@@ -140,24 +150,33 @@ public final class MatchHudService {
             "border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius())),
             "scenarios", scenarioManager.formatActiveList()
         );
-        player.sendPlayerListHeaderAndFooter(
-            plugin.messages().parse(tabCfg.header(), headerVars),
-            plugin.messages().parse(tabCfg.footer(), headerVars)
-        );
+        String headerRaw = substitute(tabCfg.header(), headerVars);
+        String footerRaw = substitute(tabCfg.footer(), headerVars);
+        if (!Objects.equals(cache.lastHeader, headerRaw) || !Objects.equals(cache.lastFooter, footerRaw)) {
+            cache.lastHeader = headerRaw;
+            cache.lastFooter = footerRaw;
+            player.sendPlayerListHeaderAndFooter(
+                plugin.messages().parse(headerRaw),
+                plugin.messages().parse(footerRaw)
+            );
+        }
 
-        String tag = formatTeamTag(player.getUniqueId(), cfg.nametags());
-        int hp = (int) Math.ceil(player.getHealth());
-        Component listName;
-        if (matchEngine.isSpectator(player.getUniqueId())) {
-            listName = plugin.messages().parse("<dark_gray>[Spec]</dark_gray> <gray>" + player.getName() + "</gray>");
+        String listNameRaw;
+        if (matchEngine.isSpectator(id)) {
+            listNameRaw = "<dark_gray>[Spec]</dark_gray> <gray>" + player.getName() + "</gray>";
         } else {
-            listName = plugin.messages().parse(tabCfg.playerFormat(), Map.of(
+            String tag = formatTeamTag(id, cfg.nametags());
+            int hp = Math.max(0, (int) Math.ceil(player.getHealth()));
+            listNameRaw = substitute(tabCfg.playerFormat(), Map.of(
                 "tag", tag,
                 "name", player.getName(),
-                "hp", String.valueOf(Math.max(0, hp))
+                "hp", String.valueOf(hp)
             ));
         }
-        player.playerListName(listName);
+        if (!Objects.equals(cache.lastListName, listNameRaw)) {
+            cache.lastListName = listNameRaw;
+            player.playerListName(plugin.messages().parse(listNameRaw));
+        }
 
         if (tabCfg.arenaOnly()) {
             syncArenaVisibility(player);
@@ -172,15 +191,16 @@ public final class MatchHudService {
             if (otherId.equals(viewerId)) {
                 continue;
             }
-            if (staffManager.isVanished(otherId) && !viewerIsStaff) {
-                viewer.hidePlayer(plugin, other);
-                continue;
-            }
-            boolean otherInArena = matchEngine.isAlive(otherId) || matchEngine.isSpectator(otherId);
-            if (otherInArena) {
-                viewer.showPlayer(plugin, other);
+            boolean shouldSee = (!staffManager.isVanished(otherId) || viewerIsStaff)
+                && (matchEngine.isAlive(otherId) || matchEngine.isSpectator(otherId));
+            if (shouldSee) {
+                if (!viewer.canSee(other)) {
+                    viewer.showPlayer(plugin, other);
+                }
             } else {
-                viewer.hidePlayer(plugin, other);
+                if (viewer.canSee(other)) {
+                    viewer.hidePlayer(plugin, other);
+                }
             }
         }
     }
@@ -189,6 +209,12 @@ public final class MatchHudService {
         UUID id = player.getUniqueId();
         if (!tabOverridden.remove(id)) {
             return;
+        }
+        HudCache cache = caches.get(id);
+        if (cache != null) {
+            cache.lastHeader = null;
+            cache.lastFooter = null;
+            cache.lastListName = null;
         }
         player.sendPlayerListHeaderAndFooter(Component.empty(), Component.empty());
         player.playerListName(null);
@@ -199,10 +225,11 @@ public final class MatchHudService {
             if (otherId.equals(id)) {
                 continue;
             }
-            if (staffManager.isVanished(otherId) && !viewerIsStaff) {
-                player.hidePlayer(plugin, other);
-            } else {
+            boolean shouldSee = !staffManager.isVanished(otherId) || viewerIsStaff;
+            if (shouldSee && !player.canSee(other)) {
                 player.showPlayer(plugin, other);
+            } else if (!shouldSee && player.canSee(other)) {
+                player.hidePlayer(plugin, other);
             }
         }
     }
@@ -215,10 +242,11 @@ public final class MatchHudService {
 
         UUID id = player.getUniqueId();
         MatchPhase phase = matchEngine.phase();
+        HudCache cache = caches.computeIfAbsent(id, k -> new HudCache());
 
         if (matchEngine.isMatchWorld(player.getWorld()) && (phase.isActiveMatch() || phase == MatchPhase.ENDED)) {
             if (matchEngine.isSpectator(id)) {
-                player.sendActionBar(plugin.messages().parse(abCfg.spectatorFormat(), Map.of(
+                sendActionBar(player, cache, substitute(abCfg.spectatorFormat(), Map.of(
                     "alive", String.valueOf(matchEngine.alive().size()),
                     "border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius()))
                 )));
@@ -244,13 +272,24 @@ public final class MatchHudService {
             vars.put("noclean", String.valueOf(noCleanSec));
 
             String template = noCleanSec > 0 ? abCfg.nocleanFormat() : abCfg.matchFormat();
-            player.sendActionBar(plugin.messages().parse(template, vars));
+            sendActionBar(player, cache, substitute(template, vars));
             return;
         }
 
         if (phase == MatchPhase.LOBBY && matchEngine.queue().contains(id) && !abCfg.queuedFormat().isBlank()) {
-            player.sendActionBar(plugin.messages().parse(abCfg.queuedFormat()));
+            sendActionBar(player, cache, abCfg.queuedFormat());
+        } else {
+            cache.lastActionBarRaw = null;
+            cache.lastActionBarComponent = null;
         }
+    }
+
+    private void sendActionBar(Player player, HudCache cache, String raw) {
+        if (!Objects.equals(cache.lastActionBarRaw, raw) || cache.lastActionBarComponent == null) {
+            cache.lastActionBarRaw = raw;
+            cache.lastActionBarComponent = plugin.messages().parse(raw);
+        }
+        player.sendActionBar(cache.lastActionBarComponent);
     }
 
     private String formatTeamTag(UUID uuid, PluginConfig.Nametags tagCfg) {
@@ -259,6 +298,17 @@ public final class MatchHudService {
                 .replace("{color}", b.colorName())
                 .replace("{number}", String.valueOf(b.number())))
             .orElse("");
+    }
+
+    private static String substitute(String template, Map<String, String> vars) {
+        if (template.isEmpty() || template.indexOf('{') < 0) {
+            return template;
+        }
+        String out = template;
+        for (var entry : vars.entrySet()) {
+            out = out.replace("{" + entry.getKey() + "}", entry.getValue());
+        }
+        return out;
     }
 
     /**
@@ -270,7 +320,6 @@ public final class MatchHudService {
         if (Math.abs(dx) < 1.0 && Math.abs(dz) < 1.0) {
             return "•";
         }
-        // Minecraft yaw: 0 = +Z (south), 90 = -X (west), 180 = -Z (north), 270 = +X (east)
         double targetYaw = Math.toDegrees(Math.atan2(-dx, dz));
         double rel = ((targetYaw - yaw) % 360.0 + 360.0) % 360.0;
         int sector = (int) Math.floor((rel + 22.5) / 45.0) % 8;
