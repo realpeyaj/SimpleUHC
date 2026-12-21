@@ -23,11 +23,14 @@ import org.bukkit.scoreboard.ScoreboardManager;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 
 /**
- * Per-player minimalist sidebar updated strictly on each player's EntityScheduler.
+ * Per-player minimalist sidebar updated on Canvas/Folia's GlobalRegionScheduler
+ * (Canvas enforces ensureGlobalTickThread on Scoreboard mutations).
  */
 public final class ScoreboardService {
 
@@ -39,8 +42,9 @@ public final class ScoreboardService {
     private final TeamManager teamManager;
     private final ScenarioManager scenarioManager;
     private final StatsStore statsStore;
-    private final Map<UUID, ScheduledTask> tasks = new ConcurrentHashMap<>();
+    private final Set<UUID> tracked = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Scoreboard> boards = new ConcurrentHashMap<>();
+    private ScheduledTask globalTask;
     private volatile boolean unsupportedWarned = false;
 
     public ScoreboardService(
@@ -58,30 +62,20 @@ public final class ScoreboardService {
     }
 
     public void attach(Player player) {
-        PluginConfig.Scoreboard cfg = plugin.pluginConfig().scoreboard();
-        if (!cfg.enabled()) {
+        if (!plugin.pluginConfig().scoreboard().enabled()) {
             return;
         }
-        UUID id = player.getUniqueId();
-        detach(id);
-
-        ScheduledTask task = player.getScheduler().runAtFixedRate(
-            plugin,
-            scheduled -> render(player),
-            () -> cleanupState(id),
-            1L,
-            cfg.updateIntervalTicks()
-        );
-        if (task != null) {
-            tasks.put(id, task);
-        }
+        tracked.add(player.getUniqueId());
+        ensureTaskRunning();
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            if (player.isOnline() && tracked.contains(player.getUniqueId())) {
+                render(player);
+            }
+        });
     }
 
     public void detach(UUID uuid) {
-        ScheduledTask existing = tasks.remove(uuid);
-        if (existing != null) {
-            existing.cancel();
-        }
+        tracked.remove(uuid);
         boards.remove(uuid);
     }
 
@@ -91,30 +85,44 @@ public final class ScoreboardService {
             return;
         }
         for (Player player : Bukkit.getOnlinePlayers()) {
-            attach(player);
+            tracked.add(player.getUniqueId());
         }
+        ensureTaskRunning();
     }
 
     public void detachAll() {
-        for (ScheduledTask task : tasks.values()) {
-            task.cancel();
+        if (globalTask != null) {
+            globalTask.cancel();
+            globalTask = null;
         }
-        tasks.clear();
+        tracked.clear();
         boards.clear();
     }
 
-    private void cleanupState(UUID uuid) {
-        tasks.remove(uuid);
-        boards.remove(uuid);
+    private void ensureTaskRunning() {
+        if (globalTask != null) {
+            return;
+        }
+        long interval = plugin.pluginConfig().scoreboard().updateIntervalTicks();
+        globalTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
+            if (!plugin.pluginConfig().scoreboard().enabled()) {
+                detachAll();
+                return;
+            }
+            for (UUID id : tracked) {
+                Player player = Bukkit.getPlayer(id);
+                if (player == null || !player.isOnline()) {
+                    detach(id);
+                    continue;
+                }
+                render(player);
+            }
+        }, 1L, interval);
     }
 
     private void render(Player player) {
         PluginConfig cfg = plugin.pluginConfig();
         PluginConfig.Scoreboard sbCfg = cfg.scoreboard();
-        if (!sbCfg.enabled()) {
-            detach(player.getUniqueId());
-            return;
-        }
 
         Scoreboard board = boards.get(player.getUniqueId());
         if (board == null) {
@@ -135,12 +143,12 @@ public final class ScoreboardService {
                 }
                 boards.put(player.getUniqueId(), board);
                 player.setScoreboard(board);
-            } catch (UnsupportedOperationException e) {
+            } catch (UnsupportedOperationException | IllegalStateException e) {
                 if (!unsupportedWarned) {
                     unsupportedWarned = true;
-                    plugin.getLogger().warning("Native Bukkit Scoreboard API is unsupported on this server build; disable scoreboard.enabled or use TAB + PlaceholderAPI.");
+                    plugin.getLogger().log(Level.WARNING, "Disabling built-in scoreboard due to server thread/API restriction; use TAB + PlaceholderAPI instead.", e);
                 }
-                detach(player.getUniqueId());
+                detachAll();
                 return;
             }
         }
