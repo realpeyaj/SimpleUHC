@@ -214,7 +214,7 @@ public final class MatchWorldManager {
         IntConsumer onProgressPercent
     ) {
         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-            String baseName = config.worlds().matchWorldPrefix() + System.currentTimeMillis() + "_" + worldSequence.getAndIncrement();
+            String baseName = nextWorldName(config.worlds().matchWorldPrefix());
             long seed = random.nextLong();
 
             World overworld = Bukkit.createWorld(
@@ -433,6 +433,23 @@ public final class MatchWorldManager {
             plugin.getLogger().log(Level.WARNING, "Failed to delete world folder " + dir.getFileName(), e);
             return false;
         }
+    }
+
+    private String nextWorldName(String prefix) {
+        String slotA = prefix + "a";
+        String slotB = prefix + "b";
+        int seq = worldSequence.getAndIncrement();
+        String first = (seq % 2 == 1) ? slotA : slotB;
+        String second = (seq % 2 == 1) ? slotB : slotA;
+
+        Path container = Bukkit.getWorldContainer().toPath();
+        if (Bukkit.getWorld(first) == null && !Files.exists(container.resolve(first))) {
+            return first;
+        }
+        if (Bukkit.getWorld(second) == null && !Files.exists(container.resolve(second))) {
+            return second;
+        }
+        return prefix + seq;
     }
 
     private boolean isRejectedBiome(Biome biome, List<String> rejectedPatterns) {

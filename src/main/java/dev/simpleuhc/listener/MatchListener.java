@@ -17,8 +17,10 @@ import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Tag;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Player;
@@ -37,7 +39,10 @@ import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.potion.PotionEffect;
@@ -121,7 +126,63 @@ public final class MatchListener implements Listener {
             event.getDrops().add(skull);
         }
 
+        if (plugin.pluginConfig().lobby().deathLightning()) {
+            victim.getWorld().strikeLightningEffect(victim.getLocation());
+        }
+
         matchEngine.handleDeath(victim, victim.getKiller());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        Location deathLoc = matchEngine.consumeDeathLocation(id);
+
+        if (matchEngine.isSpectator(id) && deathLoc != null && deathLoc.getWorld() != null) {
+            event.setRespawnLocation(deathLoc);
+            player.getScheduler().runDelayed(plugin, t -> player.setGameMode(GameMode.SPECTATOR), null, 1L);
+            return;
+        }
+
+        if (deathLoc != null || matchEngine.isMatchWorld(player.getWorld())) {
+            Location lobby = worldManager.getLobbySpawn(plugin.pluginConfig());
+            if (lobby != null) {
+                event.setRespawnLocation(lobby);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPortal(PlayerPortalEvent event) {
+        World fromWorld = event.getFrom().getWorld();
+        if (!matchEngine.isMatchWorld(fromWorld)) {
+            return;
+        }
+        if (event.getCause() == PlayerTeleportEvent.TeleportCause.END_PORTAL) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getCause() != PlayerTeleportEvent.TeleportCause.NETHER_PORTAL) {
+            return;
+        }
+
+        PluginConfig cfg = plugin.pluginConfig();
+        var worlds = matchEngine.matchWorlds();
+        if (!cfg.worlds().netherEnabled() || worlds == null || worlds.nether() == null
+            || (cfg.worlds().evacuateNetherBeforeMeetup() && matchEngine.phase() == MatchPhase.MEETUP)) {
+            event.setCancelled(true);
+            return;
+        }
+
+        boolean goingToNether = fromWorld.getUID().equals(worlds.overworld().getUID());
+        World destWorld = goingToNether ? worlds.nether() : worlds.overworld();
+        double scale = goingToNether ? 0.125 : 8.0;
+        double maxCoord = Math.max(16.0, (destWorld.getWorldBorder().getSize() / 2.0) - 16.0);
+        double x = Math.max(-maxCoord, Math.min(maxCoord, event.getFrom().getX() * scale));
+        double z = Math.max(-maxCoord, Math.min(maxCoord, event.getFrom().getZ() * scale));
+        double y = Math.max(10.0, Math.min(goingToNether ? 118.0 : 250.0, event.getFrom().getY()));
+        event.setTo(new Location(destWorld, x, y, z, event.getFrom().getYaw(), event.getFrom().getPitch()));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

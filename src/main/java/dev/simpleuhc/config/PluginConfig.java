@@ -110,8 +110,11 @@ public record PluginConfig(
 
     public record Lobby(
         boolean protectWorld,
+        boolean teleportOnJoin,
         boolean resetPlayerOnJoin,
-        boolean isolateMatchChat
+        boolean isolateMatchChat,
+        boolean titlesEnabled,
+        boolean deathLightning
     ) {}
 
     public record Staff(
@@ -336,8 +339,11 @@ public record PluginConfig(
 
         var lobby = new Lobby(
             cfg.getBoolean("lobby.protect-world", true),
+            cfg.getBoolean("lobby.teleport-on-join", true),
             cfg.getBoolean("lobby.reset-player-on-join", true),
-            cfg.getBoolean("chat.isolate-match-chat", true)
+            cfg.getBoolean("chat.isolate-match-chat", true),
+            cfg.getBoolean("titles.enabled", true),
+            cfg.getBoolean("titles.death-lightning", true)
         );
 
         Set<Material> ores = EnumSet.noneOf(Material.class);

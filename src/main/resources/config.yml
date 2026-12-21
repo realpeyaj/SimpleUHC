@@ -84,7 +84,12 @@ scenarios:
 
 lobby:
   protect-world: true
+  teleport-on-join: true
   reset-player-on-join: true
+
+titles:
+  enabled: true
+  death-lightning: true
 
 chat:
   isolate-match-chat: true

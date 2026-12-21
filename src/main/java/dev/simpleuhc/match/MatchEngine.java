@@ -11,6 +11,7 @@ import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.ScatterPlanner;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -20,6 +21,7 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -53,6 +55,7 @@ public final class MatchEngine {
     private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
     private final Map<UUID, String> participantNames = new ConcurrentHashMap<>();
     private final Map<UUID, CombatTag> combatTags = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> deathLocations = new ConcurrentHashMap<>();
 
     private volatile MatchPhase phase = MatchPhase.LOBBY;
     private volatile MatchWorldManager.MatchWorlds matchWorlds;
@@ -60,6 +63,7 @@ public final class MatchEngine {
     private volatile long phaseRemainingSeconds = 0L;
     private volatile long graceElapsedSeconds = 0L;
     private volatile boolean finalHealApplied = false;
+    private volatile boolean soloTestMatch = false;
     private volatile int borderStageIndex = 0;
     private volatile boolean borderPaused = false;
     private volatile double displayedBorderDiameter;
@@ -352,6 +356,7 @@ public final class MatchEngine {
             endMatchCleanupNow();
             return;
         }
+        soloTestMatch = readyPlayers.size() == 1;
 
         List<List<UUID>> groups = teamManager.buildMatchGroups(readyPlayers, cfg.queue().teamSize());
         teamManager.assignMatchBadges(groups);
@@ -427,7 +432,16 @@ public final class MatchEngine {
         graceElapsedSeconds = 0L;
         finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() >= cfg.match().graceSeconds();
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
+        showMatchTitle("<dark_red><bold>SIMPLE UHC</bold></dark_red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
+        if (soloTestMatch) {
+            for (UUID id : alive) {
+                Player p = Bukkit.getPlayer(id);
+                if (p != null) {
+                    p.sendMessage(plugin.messages().parse("<gray>Solo test mode active. Run</gray> <white>/uhc stop</white> <gray>when finished.</gray>"));
+                }
+            }
+        }
         checkWinCondition();
     }
 
@@ -441,6 +455,7 @@ public final class MatchEngine {
             phase = MatchPhase.PVP;
             phaseRemainingSeconds = cfg.match().pvpSeconds();
             broadcastMatch("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
+            showMatchTitle("<red><bold>PVP ENABLED</bold></red>", "<gray>Border shrinks in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
             plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.PVP_ENABLED);
             return;
         }
@@ -513,6 +528,7 @@ public final class MatchEngine {
             "radius", String.valueOf((int) Math.round(targetDiameter / 2.0)),
             "duration", PluginConfig.formatDuration(stage.durationSeconds())
         ));
+        showMatchTitle("<dark_red><bold>MEETUP</bold></dark_red>", "<gray>Border shrinking to</gray> <red>±" + Math.round(targetDiameter / 2.0) + "</red>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.BORDER_SHRINK);
     }
 
@@ -603,11 +619,16 @@ public final class MatchEngine {
         return true;
     }
 
+    public Location consumeDeathLocation(UUID uuid) {
+        return deathLocations.remove(uuid);
+    }
+
     public void handleDeath(Player victim, Player directKiller) {
         UUID victimId = victim.getUniqueId();
         if (!alive.remove(victimId)) {
             return;
         }
+        deathLocations.put(victimId, victim.getLocation().clone());
         combatLogger.markReconnected(victimId);
         CombatTag tag = combatTags.remove(victimId);
         PluginConfig cfg = plugin.pluginConfig();
@@ -681,7 +702,15 @@ public final class MatchEngine {
             return;
         }
         if (phase == MatchPhase.LOBBY || !alive.contains(id)) {
-            player.getScheduler().runDelayed(plugin, task -> sendToLobby(player), null, 1L);
+            if (!plugin.pluginConfig().lobby().teleportOnJoin()) {
+                return;
+            }
+            player.getScheduler().runDelayed(plugin, task -> {
+                if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+                    return;
+                }
+                sendToLobby(player);
+            }, null, 1L);
         }
     }
 
@@ -725,7 +754,7 @@ public final class MatchEngine {
         }
 
         if (cfg.queue().teamSize() <= 1) {
-            if (alive.size() == 1) {
+            if (alive.size() == 1 && !soloTestMatch) {
                 UUID winnerId = alive.iterator().next();
                 String winnerName = participantNames.getOrDefault(winnerId, "Winner");
                 awardWin(winnerId, winnerName, cfg);
@@ -733,6 +762,7 @@ public final class MatchEngine {
                     "winner", winnerName,
                     "kills", String.valueOf(killsOf(winnerId))
                 ));
+                showMatchTitle("<gold><bold>VICTORY</bold></gold>", "<white>" + winnerName + "</white> <gray>won the UHC</gray>");
                 plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
                 enterEndedPhase(cfg);
             }
@@ -743,12 +773,13 @@ public final class MatchEngine {
         for (UUID id : alive) {
             teamManager.teamOf(id).ifPresent(remainingTeams::add);
         }
-        if (remainingTeams.size() <= 1) {
+        if (remainingTeams.size() <= 1 && !soloTestMatch) {
             String teamName = remainingTeams.isEmpty() ? "Survivors" : remainingTeams.iterator().next().name();
             for (UUID id : alive) {
                 awardWin(id, participantNames.getOrDefault(id, "Winner"), cfg);
             }
             broadcastMatch("match.winner-team", Map.of("team", teamName));
+            showMatchTitle("<gold><bold>VICTORY</bold></gold>", "<white>" + teamName + "</white> <gray>won the UHC</gray>");
             plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
             enterEndedPhase(cfg);
         }
@@ -831,6 +862,7 @@ public final class MatchEngine {
         matchKills.clear();
         participantNames.clear();
         combatTags.clear();
+        deathLocations.clear();
         combatLogger.clear();
         teamManager.clearMatchBadges();
         if (plugin.pluginConfig().queue().teamSize() > 1) {
@@ -840,6 +872,7 @@ public final class MatchEngine {
         phaseRemainingSeconds = 0L;
         graceElapsedSeconds = 0L;
         finalHealApplied = false;
+        soloTestMatch = false;
         borderStageIndex = 0;
         borderPaused = false;
         borderLerpDurationMillis = 0L;
@@ -861,6 +894,9 @@ public final class MatchEngine {
 
     public void resetPlayerForLobby(Player player) {
         player.getScheduler().run(plugin, task -> {
+            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+                return;
+            }
             if (!plugin.staffManager().isInStaffMode(player.getUniqueId())) {
                 player.setGameMode(GameMode.ADVENTURE);
             }
@@ -900,6 +936,23 @@ public final class MatchEngine {
         player.setLevel(0);
         player.setExp(0.0f);
         player.getActivePotionEffects().forEach(effect -> player.removePotionEffect(effect.getType()));
+    }
+
+    private void showMatchTitle(String titleRaw, String subtitleRaw) {
+        if (!plugin.pluginConfig().lobby().titlesEnabled()) {
+            return;
+        }
+        Title title = Title.title(
+            plugin.messages().parse(titleRaw),
+            plugin.messages().parse(subtitleRaw),
+            Title.Times.times(Duration.ofMillis(200), Duration.ofMillis(1600), Duration.ofMillis(400))
+        );
+        for (UUID id : matchAudience()) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline()) {
+                player.showTitle(title);
+            }
+        }
     }
 
     public Set<UUID> matchAudience() {
