@@ -67,7 +67,7 @@ public final class PlaceholderHook extends PlaceholderExpansion {
                     yield "Live (" + phase.label() + ")";
                 }
                 if (phase == dev.simpleuhc.match.MatchPhase.PREPARING) {
-                    yield "Preparing";
+                    yield "Preparing " + plugin.worldManager().standbyProgressPercent() + "%";
                 }
                 if (matchEngine.lobbyCountdown() >= 0) {
                     yield "Starting in " + matchEngine.lobbyCountdown() + "s";

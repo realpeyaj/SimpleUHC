@@ -45,6 +45,7 @@ public final class MatchWorldManager {
     private static final class GenerationHandle {
         final CompletableFuture<MatchWorlds> future = new CompletableFuture<>();
         final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AtomicInteger progressPercent = new AtomicInteger(0);
         final AtomicReference<World> overworld = new AtomicReference<>();
         final AtomicReference<World> nether = new AtomicReference<>();
     }
@@ -227,6 +228,15 @@ public final class MatchWorldManager {
         prewarmStandby(config);
     }
 
+    public int standbyProgressPercent() {
+        synchronized (standbyLock) {
+            if (standbyHandle == null || standbyHandle.cancelled.get()) {
+                return 0;
+            }
+            return standbyHandle.future.isDone() ? 100 : standbyHandle.progressPercent.get();
+        }
+    }
+
     public String standbyStatus() {
         synchronized (standbyLock) {
             if (standbyHandle == null || standbyHandle.cancelled.get()) {
@@ -235,7 +245,9 @@ public final class MatchWorldManager {
             if (standbyHandle.future.isCompletedExceptionally()) {
                 return "Failed";
             }
-            return standbyHandle.future.isDone() ? "Ready" : "Warming";
+            return standbyHandle.future.isDone()
+                ? "Ready"
+                : "Warming (" + standbyHandle.progressPercent.get() + "%)";
         }
     }
 
@@ -464,7 +476,8 @@ public final class MatchWorldManager {
                         Bukkit.getRegionScheduler().run(plugin, world, cx, cz, t -> world.unloadChunkRequest(cx, cz));
                     }
                     int now = completed.incrementAndGet();
-                    int pct = (int) ((now * 100L) / total);
+                    int pct = Math.min(100, (int) ((now * 100L) / total));
+                    handle.progressPercent.set(pct);
                     int bucket = pct / 25;
                     if (onProgressPercent != null && bucket > lastReportedBucket.getAndSet(bucket)) {
                         onProgressPercent.accept(pct);

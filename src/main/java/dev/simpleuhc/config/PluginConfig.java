@@ -163,6 +163,7 @@ public record PluginConfig(
         int dangerEdgeDistance,
         String matchFormat,
         String queuedFormat,
+        String preparingFormat,
         String spectatorFormat
     ) {}
 
@@ -252,8 +253,8 @@ public record PluginConfig(
             cfg.getString("worlds.lobby-world", "world"),
             cfg.getString("worlds.match-world-prefix", "uhc_match_"),
             cfg.getBoolean("worlds.prewarm-standby", true),
-            Math.max(128, cfg.getInt("worlds.pregen-radius-blocks", 750)),
-            Math.max(1, cfg.getInt("worlds.pregen-chunks-per-batch", 6)),
+            Math.max(128, cfg.getInt("worlds.pregen-radius-blocks", 350)),
+            Math.max(1, cfg.getInt("worlds.pregen-chunks-per-batch", 4)),
             Math.max(1L, cfg.getLong("worlds.pregen-batch-interval-ticks", 2L)),
             Math.max(1, cfg.getInt("worlds.max-seed-attempts", 8)),
             rejectedBiomes,
@@ -421,6 +422,7 @@ public record PluginConfig(
             Math.max(5, cfg.getInt("actionbar.danger-edge-distance", 30)),
             cfg.getString("actionbar.match-format", "<gold>{arrow} 0,0</gold> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"),
             cfg.getString("actionbar.queued-format", "<dark_red>◆</dark_red> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>Waiting for players</white>"),
+            cfg.getString("actionbar.preparing-format", "<dark_red>◆</dark_red> <gray>Preparing world</gray> <dark_gray>│</dark_gray> <yellow>{percent}%</yellow>"),
             cfg.getString("actionbar.spectator-format", "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>")
         );
 

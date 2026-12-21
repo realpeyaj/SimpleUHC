@@ -315,7 +315,7 @@ public final class ScoreboardService {
 
         String status;
         if (phase == MatchPhase.PREPARING) {
-            status = "Preparing";
+            status = "Preparing " + plugin.worldManager().standbyProgressPercent() + "%";
         } else if (phase == MatchPhase.LOBBY && matchEngine.lobbyCountdown() >= 0) {
             status = matchEngine.lobbyCountdown() + "s";
         } else {

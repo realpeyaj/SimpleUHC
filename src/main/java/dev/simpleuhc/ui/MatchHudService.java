@@ -280,7 +280,11 @@ public final class MatchHudService {
             return;
         }
 
-        if (phase == MatchPhase.LOBBY && matchEngine.queue().contains(id) && !abCfg.queuedFormat().isBlank()) {
+        if (phase == MatchPhase.PREPARING && matchEngine.queue().contains(id) && !abCfg.preparingFormat().isBlank()) {
+            sendActionBar(player, cache, substitute(abCfg.preparingFormat(), Map.of(
+                "percent", String.valueOf(plugin.worldManager().standbyProgressPercent())
+            )));
+        } else if (phase == MatchPhase.LOBBY && matchEngine.queue().contains(id) && !abCfg.queuedFormat().isBlank()) {
             sendActionBar(player, cache, abCfg.queuedFormat());
         } else {
             cache.lastActionBarRaw = null;
