@@ -142,7 +142,18 @@ public final class ScoreboardService {
                     obj.numberFormat(NumberFormat.blank());
                 }
                 boards.put(player.getUniqueId(), board);
-                player.setScoreboard(board);
+                Scoreboard assigned = board;
+                player.getScheduler().run(plugin, task -> {
+                    try {
+                        player.setScoreboard(assigned);
+                    } catch (UnsupportedOperationException | IllegalStateException e) {
+                        if (!unsupportedWarned) {
+                            unsupportedWarned = true;
+                            plugin.getLogger().log(Level.WARNING, "Failed to assign player scoreboard; disable scoreboard.enabled or use TAB + PlaceholderAPI.", e);
+                        }
+                        detachAll();
+                    }
+                }, null);
             } catch (UnsupportedOperationException | IllegalStateException e) {
                 if (!unsupportedWarned) {
                     unsupportedWarned = true;
