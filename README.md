@@ -41,12 +41,12 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 
 | Command | Permission | Description |
 | :--- | :--- | :--- |
-| `/uhc join` / `leave` | — | Join or leave the match queue |
+| `/uhc join` / `leave` / `toggle` | — | Join, leave, or toggle match queue |
 | `/uhc vote <scenario>` | `simpleuhc.vote` | Toggle a lobby scenario vote |
 | `/uhc scenarios [toggle <name>]` | `simpleuhc.host` (toggle) | List or toggle scenarios |
 | `/uhc start [force]` / `stop` | `simpleuhc.host` | Start or stop a match |
 | `/uhc stats [player]` / `top` | — | View ELO stats and leaderboard |
-| `/uhc setlobby` / `reload` | `simpleuhc.admin` | Save lobby spawn or reload configs |
+| `/uhc setlobby` / `spawnnpc` / `reload` | `simpleuhc.admin` | Save lobby spawn, spawn FancyNpcs join NPC, or reload |
 | `/uhc debug` | `simpleuhc.staff` | Inspect live phase, world, queue, and border state |
 | `/team <create\|invite\|accept\|leave\|chat\|info>` | — | Team management when `queue.team-size > 1` |
 | `/staff [vanish\|alerts\|tp\|inv]` | `simpleuhc.staff` | Staff mode, vanish, ore alerts, region-safe TP and snapshot inspect |
@@ -57,7 +57,11 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 
 ## Placeholders (PlaceholderAPI)
 
-`%uhc_phase%` `%uhc_time%` `%uhc_alive%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
+`%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
+
+### Lobby NPC (FancyNpcs + FancyHolograms)
+
+Stand where you want the queue NPC in your lobby and run `/uhc spawnnpc [name]`. It creates a `FancyNpcs` NPC wired to `/uhc toggle` and a live `FancyHolograms` display showing `%uhc_mode%`, `%uhc_players%/%uhc_max%`, and `%uhc_status%`.
 
 ### Using Alongside TAB
 

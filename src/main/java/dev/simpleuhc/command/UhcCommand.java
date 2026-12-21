@@ -27,7 +27,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "start", "stop", "vote", "scenarios", "stats", "top", "setlobby", "reload", "debug"
+        "join", "leave", "toggle", "start", "stop", "vote", "scenarios", "stats", "top", "setlobby", "spawnnpc", "reload", "debug"
     );
 
     private final SimpleUHC plugin;
@@ -71,6 +71,17 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 }
                 matchEngine.leaveQueue(player);
             }
+            case "toggle" -> {
+                if (!(sender instanceof Player player)) {
+                    msg.send(sender, "general.players-only");
+                    return true;
+                }
+                if (matchEngine.queue().contains(player.getUniqueId())) {
+                    matchEngine.leaveQueue(player);
+                } else {
+                    matchEngine.joinQueue(player);
+                }
+            }
             case "start" -> handleStart(sender, args, msg);
             case "stop" -> {
                 if (!sender.hasPermission("simpleuhc.host")) {
@@ -97,6 +108,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 plugin.worldManager().setLobbySpawn(player.getLocation());
                 msg.send(player, "general.lobby-set");
             }
+            case "spawnnpc" -> handleSpawnNpc(sender, args, msg);
             case "reload" -> {
                 if (!sender.hasPermission("simpleuhc.admin")) {
                     msg.send(sender, "general.no-permission");
@@ -227,6 +239,45 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 )));
             }
         });
+    }
+
+    private void handleSpawnNpc(CommandSender sender, String[] args, Messages msg) {
+        if (!sender.hasPermission("simpleuhc.admin")) {
+            msg.send(sender, "general.no-permission");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            msg.send(sender, "general.players-only");
+            return;
+        }
+        var pm = Bukkit.getPluginManager();
+        if (!pm.isPluginEnabled("FancyNpcs")) {
+            player.sendMessage(msg.parse("<red>FancyNpcs is not installed.</red>"));
+            return;
+        }
+
+        String id = args.length >= 2 ? args[1].replaceAll("[^a-zA-Z0-9_-]", "") : "uhc_join";
+        if (id.isEmpty()) {
+            id = "uhc_join";
+        }
+        player.performCommand("npc create " + id);
+        player.performCommand("npc displayName " + id + " <empty>");
+        player.performCommand("npc turnToPlayer " + id + " true");
+        player.performCommand("npc action " + id + " any_click add player_command uhc toggle");
+
+        if (pm.isPluginEnabled("FancyHolograms")) {
+            String holoId = id + "_holo";
+            var loc = player.getLocation();
+            String pos = String.format(Locale.ROOT, "%.2f %.2f %.2f", loc.getX(), loc.getY() + 2.35, loc.getZ());
+            player.performCommand("holo create text " + holoId);
+            player.performCommand("holo edit " + holoId + " teleport " + pos);
+            player.performCommand("holo edit " + holoId + " setline 1 <gold><bold>SIMPLE UHC</bold></gold> <dark_gray>│</dark_gray> <aqua>%uhc_mode%</aqua>");
+            player.performCommand("holo edit " + holoId + " addline <green>◆ %uhc_players%/%uhc_max%</green> <dark_gray>│</dark_gray> <yellow>%uhc_status%</yellow>");
+            player.performCommand("holo edit " + holoId + " addline <gray>Click to Queue</gray>");
+            player.performCommand("holo edit " + holoId + " updateTextInterval 20");
+            player.performCommand("holo edit " + holoId + " background transparent");
+        }
+        player.sendMessage(msg.parse("<green>Created UHC NPC</green> <gold>" + id + "</gold> <gray>(customize skin with /npc skin " + id + " <skin>).</gray>"));
     }
 
     private void handleDebug(CommandSender sender, Messages msg) {

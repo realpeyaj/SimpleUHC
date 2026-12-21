@@ -150,8 +150,23 @@ public final class ScoreboardService {
     private void render(Player player) {
         PluginConfig cfg = plugin.pluginConfig();
         PluginConfig.Scoreboard sbCfg = cfg.scoreboard();
+        UUID id = player.getUniqueId();
+        boolean inMatch = matchEngine.isParticipantOrSpectator(id);
+        boolean inQueue = matchEngine.queue().contains(id);
 
-        BoardState state = states.get(player.getUniqueId());
+        if (!inMatch && !inQueue && !sbCfg.showInLobbyIdle()) {
+            BoardState removed = states.remove(id);
+            if (removed != null) {
+                ScoreboardManager manager = Bukkit.getScoreboardManager();
+                if (manager != null) {
+                    Scoreboard main = manager.getMainScoreboard();
+                    player.getScheduler().run(plugin, task -> player.setScoreboard(main), null);
+                }
+            }
+            return;
+        }
+
+        BoardState state = states.get(id);
         if (state == null) {
             try {
                 ScoreboardManager manager = Bukkit.getScoreboardManager();
@@ -196,7 +211,6 @@ public final class ScoreboardService {
             state.lastTitle = sbCfg.title();
         }
 
-        boolean inMatch = matchEngine.isParticipantOrSpectator(player.getUniqueId());
         List<String> templates = inMatch ? sbCfg.matchLines() : sbCfg.lobbyLines();
         Map<String, String> placeholders = buildPlaceholders(player, cfg);
 

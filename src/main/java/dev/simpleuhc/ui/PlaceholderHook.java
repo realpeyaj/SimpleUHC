@@ -61,6 +61,26 @@ public final class PlaceholderHook extends PlaceholderExpansion {
         String key = params.toLowerCase(Locale.ROOT);
         return switch (key) {
             case "phase" -> matchEngine.phase().label();
+            case "status" -> {
+                var phase = matchEngine.phase();
+                if (phase.isActiveMatch()) {
+                    yield "Live (" + phase.label() + ")";
+                }
+                if (phase == dev.simpleuhc.match.MatchPhase.PREPARING) {
+                    yield "Preparing";
+                }
+                if (matchEngine.lobbyCountdown() >= 0) {
+                    yield "Starting in " + matchEngine.lobbyCountdown() + "s";
+                }
+                yield "Waiting";
+            }
+            case "mode" -> {
+                int size = plugin.pluginConfig().queue().teamSize();
+                yield size <= 1 ? "Solo" : "To" + size;
+            }
+            case "players" -> String.valueOf(
+                matchEngine.phase().isActiveMatch() ? matchEngine.alive().size() : matchEngine.queue().size()
+            );
             case "time" -> PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds());
             case "alive" -> String.valueOf(matchEngine.alive().size());
             case "queue" -> String.valueOf(matchEngine.queue().size());

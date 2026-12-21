@@ -212,6 +212,7 @@ public record PluginConfig(
 
     public record Scoreboard(
         boolean enabled,
+        boolean showInLobbyIdle,
         long updateIntervalTicks,
         boolean hideNumbers,
         String title,
@@ -366,6 +367,7 @@ public record PluginConfig(
 
         var scoreboard = new Scoreboard(
             cfg.getBoolean("scoreboard.enabled", true),
+            cfg.getBoolean("scoreboard.show-in-lobby-idle", false),
             Math.max(5L, cfg.getLong("scoreboard.update-interval-ticks", 20L)),
             cfg.getBoolean("scoreboard.hide-numbers", true),
             cfg.getString("scoreboard.title", "<gold><bold>SIMPLE UHC</bold></gold>"),
