@@ -6,7 +6,8 @@ import java.util.Optional;
 
 public enum Scenario {
     CUTCLEAN("cutclean", "CutClean", "Ores drop smelted and food drops cooked."),
-    HASTEYBOYS("hasteyboys", "HasteyBoys", "Crafted tools get Efficiency III and Unbreaking I.");
+    HASTEYBOYS("hasteyboys", "HasteyBoys", "Crafted tools get Efficiency III and Unbreaking I."),
+    ORE_BOOST("oreboost", "OreBoost", "+75% boosted Iron, Gold, and Diamond cave veins.");
 
     private final String id;
     private final String displayName;

@@ -145,6 +145,7 @@ scenarios:
   default-enabled:
     - cutclean
     - hasteyboys
+    - oreboost
 
 lobby:
   protect-world: true

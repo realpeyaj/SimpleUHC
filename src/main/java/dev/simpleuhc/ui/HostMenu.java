@@ -38,10 +38,11 @@ public final class HostMenu {
     private static final int SLOT_DM_SIZE = 12;
     private static final int SLOT_CUTCLEAN = 13;
     private static final int SLOT_HASTEY = 14;
-    private static final int SLOT_CRATES = 15;
-    private static final int SLOT_DM_TOGGLE = 16;
-    private static final int SLOT_START_OR_SKIP = 21;
-    private static final int SLOT_STOP = 23;
+    private static final int SLOT_OREBOOST = 15;
+    private static final int SLOT_CRATES = 16;
+    private static final int SLOT_DM_TOGGLE = 20;
+    private static final int SLOT_START_OR_SKIP = 22;
+    private static final int SLOT_STOP = 24;
 
     private static final int[] WORLD_RADII = {350, 500, 750, 1000};
     private static final int[] DM_RADII = {60, 80, 100, 120};
@@ -119,6 +120,10 @@ public final class HostMenu {
             }
             case SLOT_HASTEY -> {
                 scenarioManager.toggle(Scenario.HASTEYBOYS);
+                plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
+            }
+            case SLOT_OREBOOST -> {
+                scenarioManager.toggle(Scenario.ORE_BOOST);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_CRATES -> {
@@ -210,6 +215,13 @@ public final class HostMenu {
             Material.DIAMOND_PICKAXE,
             "<gold><bold>HasteyBoys:</bold></gold> " + stateTag(hastey),
             List.of("<gray>Crafted tools get Eff III + Unbr I</gray>", "<gray>Click to toggle</gray>")
+        ));
+
+        boolean oreBoost = scenarioManager.isActive(Scenario.ORE_BOOST);
+        inv.setItem(SLOT_OREBOOST, item(
+            Material.DIAMOND_ORE,
+            "<aqua><bold>OreBoost:</bold></aqua> " + stateTag(oreBoost),
+            List.of("<gray>+75% Iron, Gold & Diamond cave veins</gray>", "<gray>Click to toggle (applies to new chunks)</gray>")
         ));
 
         boolean crates = cfg.supplyCrates().enabled();

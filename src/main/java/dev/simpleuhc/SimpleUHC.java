@@ -105,7 +105,7 @@ public final class SimpleUHC extends JavaPlugin {
             this, matchEngine, worldManager, deathmatchArena, supplyCrateManager, teamManager,
             goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu, hostMenu
         ), this);
-        pm.registerEvents(new ScenarioListener(matchEngine, scenarioManager), this);
+        pm.registerEvents(new ScenarioListener(this, matchEngine, scenarioManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
 
         registerCommand("uhc", new UhcCommand(this, matchEngine, scenarioManager, statsStore));

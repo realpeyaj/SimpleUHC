@@ -1,8 +1,11 @@
 package dev.simpleuhc.scenario;
 
+import dev.simpleuhc.SimpleUHC;
 import dev.simpleuhc.match.MatchEngine;
+import dev.simpleuhc.world.OreBoostPopulator;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.ExperienceOrb;
@@ -13,18 +16,35 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.world.WorldInitEvent;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.List;
 
 public final class ScenarioListener implements Listener {
 
+    private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
     private final ScenarioManager scenarioManager;
+    private final OreBoostPopulator oreBoostPopulator;
 
-    public ScenarioListener(MatchEngine matchEngine, ScenarioManager scenarioManager) {
+    public ScenarioListener(SimpleUHC plugin, MatchEngine matchEngine, ScenarioManager scenarioManager) {
+        this.plugin = plugin;
         this.matchEngine = matchEngine;
         this.scenarioManager = scenarioManager;
+        this.oreBoostPopulator = new OreBoostPopulator(scenarioManager);
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL)
+    public void onWorldInit(WorldInitEvent event) {
+        World world = event.getWorld();
+        if (world.getEnvironment() != World.Environment.NORMAL) {
+            return;
+        }
+        String prefix = plugin.pluginConfig().worlds().matchWorldPrefix();
+        if (world.getName().startsWith(prefix) && !world.getPopulators().contains(oreBoostPopulator)) {
+            world.getPopulators().add(oreBoostPopulator);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
