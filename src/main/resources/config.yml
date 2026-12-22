@@ -180,7 +180,7 @@ elo:
 
 nametags:
   enabled: true
-  format: "<{color}>⚑ #{number}</{color}> "
+  format: "<{color}>{number}\u2009⚑</{color}> "
   color-player-name: true
   show-health-below-name: true
 
