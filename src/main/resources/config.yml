@@ -220,7 +220,7 @@ scoreboard:
     - "<white>Top ELO</white>"
     - "{top_elo_rows}"
     - ""
-    - "<red>ip: mc-uhc.peyaj.lol</red>"
+    - "<yellow>ip: mc-uhc.peyaj.lol</yellow>"
   match-lines:
     - "<gray>{date}</gray> <dark_gray>{clock} PH</dark_gray>"
     - ""
@@ -233,7 +233,7 @@ scoreboard:
     - "{stats_row}"
     - "<white>Border:</white> <green>±{border_radius}</green>"
     - ""
-    - "<red>ip: mc-uhc.peyaj.lol</red>"
+    - "<yellow>ip: mc-uhc.peyaj.lol</yellow>"
 
 sounds:
   enabled: true
