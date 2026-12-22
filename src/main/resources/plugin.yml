@@ -5,7 +5,7 @@ api-version: '26.3'
 folia-supported: true
 description: Minimalist, region-threaded competitive UHC plugin for Haybale and Canvas 26.3.
 authors: [realpeyaj]
-softdepend: [PlaceholderAPI, Worlds]
+softdepend: [PlaceholderAPI, Worlds, TAB, FancyNpcs, FancyHolograms]
 
 commands:
   uhc:

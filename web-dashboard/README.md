@@ -1,26 +1,36 @@
-# SimpleUHC Web Stats Dashboard
+# SimpleUHC Web Dashboard
 
-Lightweight, read-only web dashboard for SimpleUHC leaderboards, player lookup, and match history.
+Minimalist, read-only web UI for SimpleUHC leaderboards, player lookup, and match history.
 
-Runs as a separate process (~15 MB RAM) so it adds **zero** CPU, MSPT, or heap overhead to your Minecraft server.
+Runs as a standalone process (~15 MB RAM) completely outside the Minecraft JVM so web traffic adds zero CPU, MSPT, or heap overhead to the game server.
 
-## Run with SQLite (Zero Dependencies — Python 3 stdlib only)
+## Run with SQLite (Zero Dependencies)
+
+Requires Python 3.10+ (standard library only). Opens `simpleuhc.db` in read-only WAL mode (`?mode=ro`) so it never locks Minecraft writes.
 
 ```bash
-python3 server.py --db /path/to/plugins/SimpleUHC/simpleuhc.db --port 8080
+python3 server.py --db /path/to/plugins/SimpleUHC/simpleuhc.db --host 0.0.0.0 --port 8080
 ```
-
-Opens `simpleuhc.db` in read-only SQLite WAL mode (`?mode=ro`) so it never locks Minecraft writes.
 
 ## Run with MySQL / MariaDB
 
 ```bash
 pip install pymysql
-python3 server.py --db-type mysql --mysql-host 127.0.0.1 --mysql-database simpleuhc --mysql-user root --mysql-password secret --port 8080
+python3 server.py \
+  --db-type mysql \
+  --mysql-host 127.0.0.1 \
+  --mysql-port 3306 \
+  --mysql-database simpleuhc \
+  --mysql-user root \
+  --mysql-password secret \
+  --host 0.0.0.0 \
+  --port 8080
 ```
 
-## API Endpoints
+## JSON Endpoints
 
-- `GET /api/leaderboard?category=elo|wins|kills|deaths|kdr|streak&limit=25`
-- `GET /api/player?name=<username>`
-- `GET /api/history?limit=15`
+| Endpoint | Description |
+| :--- | :--- |
+| `GET /api/leaderboard?category=elo\|wins\|kills\|deaths\|kdr\|streak&limit=25` | Top ranked players |
+| `GET /api/player?name=<username>` | Case-insensitive player stats lookup |
+| `GET /api/history?limit=15` | Recent completed matches |

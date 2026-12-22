@@ -53,7 +53,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         Messages msg = plugin.messages();
         if (args.length == 0) {
-            sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|start|stop|skip|size|npc|debug></gray>"));
+            sender.sendMessage(msg.parse("<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>/uhc <join|leave|toggle|spectate|tp|host|start|stop|skip|mode|size|crate|scenarios|stats|top|history|npc|holo|reload|debug></gray>"));
             return true;
         }
 
