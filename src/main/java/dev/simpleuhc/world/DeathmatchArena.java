@@ -3,6 +3,7 @@ package dev.simpleuhc.world;
 import dev.simpleuhc.config.PluginConfig;
 import org.bukkit.Bukkit;
 import org.bukkit.GameRules;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -191,62 +192,251 @@ public final class DeathmatchArena {
     }
 
     /**
-     * Resolves a safe standing Y inside the chunk's region, supporting uneven open-sky terrain
-     * (e.g. hills/valleys around Y=101) as well as enclosed/roofed arenas.
+     * Resolves a safe standing Y inside the chunk's region, rejecting custom trees, leaves, logs,
+     * enclosed pockets, and hazards, and retrying alternate in-arena spots before falling back to center.
      */
     public CompletableFuture<Location> resolveArenaSpawn(Location raw, Location fallbackCenter) {
+        double inferredRadius = (fallbackCenter != null && raw != null && raw.getWorld() == fallbackCenter.getWorld())
+            ? Math.max(16.0, Math.hypot(raw.getX() - fallbackCenter.getX(), raw.getZ() - fallbackCenter.getZ()))
+            : 24.0;
+        return resolveArenaSpawn(raw, fallbackCenter, inferredRadius);
+    }
+
+    public CompletableFuture<Location> resolveArenaSpawn(Location raw, Location fallbackCenter, double spawnRadius) {
         CompletableFuture<Location> future = new CompletableFuture<>();
-        World world = raw.getWorld();
-        if (world == null || !plugin.isEnabled()) {
-            future.complete(raw);
+        if (raw == null || raw.getWorld() == null || !plugin.isEnabled()) {
+            future.complete(fallbackCenter != null ? fallbackCenter.clone() : raw);
             return future;
         }
-        int bx = raw.getBlockX();
-        int bz = raw.getBlockZ();
-        int centerY = fallbackCenter != null ? fallbackCenter.getBlockY() : raw.getBlockY();
-        world.getChunkAtAsync(bx >> 4, bz >> 4, true).whenComplete((chunk, err) -> {
+        attemptArenaSpawn(raw, fallbackCenter, Math.max(12.0, spawnRadius), 6, future);
+        return future;
+    }
+
+    private void attemptArenaSpawn(
+        Location candidate,
+        Location fallbackCenter,
+        double spawnRadius,
+        int retriesLeft,
+        CompletableFuture<Location> future
+    ) {
+        World world = candidate.getWorld();
+        if (world == null || !plugin.isEnabled()) {
+            future.complete(fallbackCenter != null ? fallbackCenter.clone() : candidate);
+            return;
+        }
+        int bx = candidate.getBlockX();
+        int bz = candidate.getBlockZ();
+        int chunkX = bx >> 4;
+        int chunkZ = bz >> 4;
+        int centerY = fallbackCenter != null ? fallbackCenter.getBlockY() : candidate.getBlockY();
+
+        world.getChunkAtAsync(chunkX, chunkZ, true).whenComplete((chunk, err) -> {
             if (err != null || !plugin.isEnabled()) {
-                future.complete(raw);
+                future.complete(fallbackCenter != null ? fallbackCenter.clone() : candidate);
                 return;
             }
-            Bukkit.getRegionScheduler().run(plugin, world, bx >> 4, bz >> 4, task -> {
-                int highest = world.getHighestBlockYAt(bx, bz);
-                int y;
-                if (highest > world.getMinHeight() + 1 && Math.abs(highest - centerY) <= 32) {
-                    int surfaceY = highest;
-                    while (surfaceY > world.getMinHeight() + 1) {
-                        Material mat = world.getBlockAt(bx, surfaceY, bz).getType();
-                        if (mat.isAir() || Tag.LEAVES.isTagged(mat) || mat == Material.VINE) {
-                            surfaceY--;
-                        } else {
-                            break;
-                        }
-                    }
-                    Material surface = world.getBlockAt(bx, surfaceY, bz).getType();
-                    if (surface == Material.LAVA || surface == Material.MAGMA_BLOCK || surface == Material.CACTUS || surface.isAir()) {
-                        future.complete(fallbackCenter != null ? fallbackCenter.clone() : raw);
-                        return;
-                    }
-                    y = surfaceY + 1;
-                } else {
-                    y = centerY;
-                    for (int up = 0; up < 24; up++) {
-                        if (world.getBlockAt(bx, y, bz).isPassable() && world.getBlockAt(bx, y + 1, bz).isPassable()) {
-                            break;
-                        }
-                        y++;
-                    }
-                    for (int down = 0; down < 24 && y > world.getMinHeight() + 1; down++) {
-                        if (!world.getBlockAt(bx, y - 1, bz).isPassable()) {
-                            break;
-                        }
-                        y--;
-                    }
+            Bukkit.getRegionScheduler().run(plugin, world, chunkX, chunkZ, task -> {
+                Location found = findSafeSpotInChunk(world, bx, bz, centerY, candidate.getYaw(), true);
+                if (found == null) {
+                    found = findSafeSpotInChunk(world, bx, bz, centerY, candidate.getYaw(), false);
                 }
-                future.complete(new Location(world, bx + 0.5, y, bz + 0.5, raw.getYaw(), 0.0f));
+                if (found != null) {
+                    future.complete(found);
+                    return;
+                }
+                if (retriesLeft > 0 && fallbackCenter != null && fallbackCenter.getWorld() != null) {
+                    double angle = java.util.concurrent.ThreadLocalRandom.current().nextDouble(Math.PI * 2.0);
+                    double dist = spawnRadius * (0.25 + 0.70 * Math.sqrt(java.util.concurrent.ThreadLocalRandom.current().nextDouble()));
+                    double nx = fallbackCenter.getX() + Math.cos(angle) * dist;
+                    double nz = fallbackCenter.getZ() + Math.sin(angle) * dist;
+                    float yaw = (float) Math.toDegrees(Math.atan2(fallbackCenter.getZ() - nz, fallbackCenter.getX() - nx)) - 90.0f;
+                    Location next = new Location(world, nx, centerY, nz, yaw, 0.0f);
+                    attemptArenaSpawn(next, fallbackCenter, spawnRadius, retriesLeft - 1, future);
+                } else {
+                    future.complete(fallbackCenter != null ? fallbackCenter.clone() : candidate);
+                }
             });
         });
-        return future;
+    }
+
+    private Location findSafeSpotInChunk(World world, int originX, int originZ, int centerY, float yaw, boolean requireOpenSky) {
+        int minChunkX = (originX >> 4) << 4;
+        int minChunkZ = (originZ >> 4) << 4;
+        int maxChunkX = minChunkX + 15;
+        int maxChunkZ = minChunkZ + 15;
+        // Keep 1-block interior margin inside the loaded chunk so cardinal neighbor checks stay in-chunk
+        int safeMinX = minChunkX + 1;
+        int safeMaxX = maxChunkX - 1;
+        int safeMinZ = minChunkZ + 1;
+        int safeMaxZ = maxChunkZ - 1;
+
+        int clampedX = Math.max(safeMinX, Math.min(safeMaxX, originX));
+        int clampedZ = Math.max(safeMinZ, Math.min(safeMaxZ, originZ));
+
+        for (int radius = 0; radius <= 7; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (radius > 0 && Math.abs(dx) != radius && Math.abs(dz) != radius) {
+                        continue;
+                    }
+                    int x = clampedX + dx;
+                    int z = clampedZ + dz;
+                    if (x < safeMinX || x > safeMaxX || z < safeMinZ || z > safeMaxZ) {
+                        continue;
+                    }
+                    int standY = requireOpenSky
+                        ? findOpenSkyArenaY(world, x, z, centerY)
+                        : findCoveredArenaY(world, x, z, centerY);
+                    if (standY > world.getMinHeight()) {
+                        return new Location(world, x + 0.5, standY, z + 0.5, yaw, 0.0f);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private int findOpenSkyArenaY(World world, int x, int z, int centerY) {
+        int highest = world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING);
+        if (highest <= world.getMinHeight() + 1 || Math.abs(highest - centerY) > 32) {
+            return Integer.MIN_VALUE;
+        }
+        // Reject any column topped by leaves, logs, wood, vines, fences, or hazards (e.g. custom trees)
+        Block top = world.getBlockAt(x, highest, z);
+        if (!isSafeArenaFloor(top)) {
+            return Integer.MIN_VALUE;
+        }
+        int y = highest + 1;
+        if (!hasClearArenaHeadroom(world, x, y, z)) {
+            return Integer.MIN_VALUE;
+        }
+        if (touchesTreeBlock(world, x, y, z)) {
+            return Integer.MIN_VALUE;
+        }
+        return countWalkableExits(world, x, y, z) >= 3 ? y : Integer.MIN_VALUE;
+    }
+
+    private int findCoveredArenaY(World world, int x, int z, int centerY) {
+        int minY = Math.max(world.getMinHeight() + 2, centerY - 24);
+        int maxY = Math.min(world.getMaxHeight() - 4, centerY + 24);
+        for (int dy = 0; dy <= 24; dy++) {
+            int[] candidates = dy == 0 ? new int[] { centerY } : new int[] { centerY + dy, centerY - dy };
+            for (int y : candidates) {
+                if (y < minY || y > maxY) {
+                    continue;
+                }
+                if (isSafeArenaFloor(world.getBlockAt(x, y - 1, z))
+                    && hasClearArenaHeadroom(world, x, y, z)
+                    && !touchesTreeBlock(world, x, y, z)
+                    && countWalkableExits(world, x, y, z) >= 2) {
+                    return y;
+                }
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private static boolean isSafeArenaFloor(Block block) {
+        Material mat = block.getType();
+        if (mat.isAir() || block.isPassable() || block.isLiquid()) {
+            return false;
+        }
+        if (isTreeMaterial(mat) || Tag.FENCES.isTagged(mat) || Tag.WALLS.isTagged(mat) || Tag.FENCE_GATES.isTagged(mat)) {
+            return false;
+        }
+        return !isHazardMaterial(mat)
+            && mat != Material.BAMBOO
+            && mat != Material.SCAFFOLDING
+            && mat != Material.BARRIER;
+    }
+
+    private static boolean hasClearArenaHeadroom(World world, int x, int y, int z) {
+        return isClearStandBlock(world.getBlockAt(x, y, z))
+            && isClearStandBlock(world.getBlockAt(x, y + 1, z))
+            && isClearStandBlock(world.getBlockAt(x, y + 2, z));
+    }
+
+    private static boolean isClearStandBlock(Block block) {
+        Material mat = block.getType();
+        return block.isPassable()
+            && !block.isLiquid()
+            && !isTreeMaterial(mat)
+            && !isHazardMaterial(mat)
+            && mat != Material.VINE
+            && mat != Material.COBWEB;
+    }
+
+    private static boolean touchesTreeBlock(World world, int x, int y, int z) {
+        int[][] dirs = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        for (int[] d : dirs) {
+            if (isTreeMaterial(world.getBlockAt(x + d[0], y, z + d[1]).getType())
+                || isTreeMaterial(world.getBlockAt(x + d[0], y + 1, z + d[1]).getType())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int countWalkableExits(World world, int x, int y, int z) {
+        int[][] dirs = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        int exits = 0;
+        for (int[] d : dirs) {
+            int nx = x + d[0];
+            int nz = z + d[1];
+            // Check stepping 1 block up, flat, or 1 block down onto solid non-hazard ground
+            for (int step = 1; step >= -1; step--) {
+                int ny = y + step;
+                if (isClearStandBlock(world.getBlockAt(nx, ny, nz))
+                    && isClearStandBlock(world.getBlockAt(nx, ny + 1, nz))
+                    && hasSafeSupportWithin(world, nx, ny - 1, nz, 2)) {
+                    exits++;
+                    break;
+                }
+            }
+        }
+        return exits;
+    }
+
+    private static boolean hasSafeSupportWithin(World world, int x, int startY, int z, int depth) {
+        for (int i = 0; i <= depth; i++) {
+            int y = startY - i;
+            if (y <= world.getMinHeight()) {
+                return false;
+            }
+            Block b = world.getBlockAt(x, y, z);
+            if (!b.isPassable()) {
+                return !b.isLiquid() && !isHazardMaterial(b.getType());
+            }
+            if (b.isLiquid() || isHazardMaterial(b.getType())) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTreeMaterial(Material mat) {
+        return Tag.LEAVES.isTagged(mat)
+            || Tag.LOGS.isTagged(mat)
+            || mat == Material.MANGROVE_ROOTS
+            || mat == Material.MUDDY_MANGROVE_ROOTS
+            || mat == Material.MOSS_CARPET
+            || mat == Material.VINE
+            || mat.name().endsWith("_WOOD");
+    }
+
+    private static boolean isHazardMaterial(Material mat) {
+        return mat == Material.LAVA
+            || mat == Material.MAGMA_BLOCK
+            || mat == Material.CACTUS
+            || mat == Material.FIRE
+            || mat == Material.SOUL_FIRE
+            || mat == Material.CAMPFIRE
+            || mat == Material.SOUL_CAMPFIRE
+            || mat == Material.SWEET_BERRY_BUSH
+            || mat == Material.POWDER_SNOW
+            || mat == Material.POINTED_DRIPSTONE
+            || mat == Material.WITHER_ROSE
+            || mat == Material.COBWEB;
     }
 
     /**

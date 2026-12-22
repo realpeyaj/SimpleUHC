@@ -1055,7 +1055,7 @@ public final class MatchEngine {
             );
             for (int i = 0; i < groups.size(); i++) {
                 List<UUID> group = groups.get(i);
-                deathmatchArena.resolveArenaSpawn(spawns.get(i), center).thenAccept(safe -> {
+                deathmatchArena.resolveArenaSpawn(spawns.get(i), center, dm.spawnRadius()).thenAccept(safe -> {
                     for (UUID memberId : group) {
                         Player p = Bukkit.getPlayer(memberId);
                         if (p != null && p.isOnline()) {
@@ -1317,6 +1317,10 @@ public final class MatchEngine {
             })
         );
         return true;
+    }
+
+    public Location deathLocationOf(UUID uuid) {
+        return deathLocations.get(uuid);
     }
 
     public Location consumeDeathLocation(UUID uuid) {
@@ -1609,7 +1613,8 @@ public final class MatchEngine {
                         Location raw = DeathmatchArena.scatterSpawns(
                             center, 1, cfg.deathmatch().spawnRadius(), cfg.deathmatch().minSpawnDistance(), random
                         ).getFirst();
-                        deathmatchArena.resolveArenaSpawn(raw, center).thenAccept(player::teleportAsync);
+                        deathmatchArena.resolveArenaSpawn(raw, center, cfg.deathmatch().spawnRadius())
+                            .thenAccept(safe -> safeTeleport(player, safe, true));
                     }
                     return;
                 }
@@ -2036,7 +2041,7 @@ public final class MatchEngine {
         }, null);
     }
 
-    private void safeTeleport(Player player, Location destination, boolean resetMotion) {
+    public void safeTeleport(Player player, Location destination, boolean resetMotion) {
         teleportWithRetry(player, destination, resetMotion, 6);
     }
 
@@ -2148,7 +2153,9 @@ public final class MatchEngine {
         spectators.add(player.getUniqueId());
         player.getScheduler().run(plugin, task -> {
             player.setGameMode(GameMode.SPECTATOR);
-            resetVitals(player);
+            if (!player.isDead()) {
+                resetVitals(player);
+            }
         }, null);
     }
 

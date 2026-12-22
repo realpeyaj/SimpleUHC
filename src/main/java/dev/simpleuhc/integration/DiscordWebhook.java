@@ -43,10 +43,9 @@ public final class DiscordWebhook {
         List<EmbedField> fields = List.of(
             new EmbedField("Mode", mode, true),
             new EmbedField("Players", String.valueOf(players), true),
-            new EmbedField("Border", "±" + borderRadius, true),
-            new EmbedField("Scenarios", scenarios == null || scenarios.isBlank() ? "Vanilla" : scenarios, false)
+            new EmbedField("Border", "±" + borderRadius, true)
         );
-        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Started", null, fields, "mc-uhc.peyaj.lol", BRAND_COLOR_RED);
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Started", null, fields, "mc-uhc.peyaj.lol", BRAND_COLOR_RED, null);
     }
 
     public void announceMatchEnd(
@@ -62,11 +61,13 @@ public final class DiscordWebhook {
         if (!cfg.announceEnd() || !isConfigured(cfg)) {
             return;
         }
+        boolean isDraw = "Draw".equalsIgnoreCase(winnerLabel);
         boolean teamWin = winningMembers != null && winningMembers.size() > 1;
         List<EmbedField> fields = new ArrayList<>();
 
         String description;
-        if ("Draw".equalsIgnoreCase(winnerLabel)) {
+        String thumbnailUrl = null;
+        if (isDraw) {
             description = "Match ended in a **Draw** with no survivors.";
         } else if (teamWin) {
             description = "**Winning Team:** " + winnerLabel;
@@ -84,16 +85,22 @@ public final class DiscordWebhook {
         } else if (winningMembers != null && winningMembers.size() == 1) {
             WinnerMember solo = winningMembers.getFirst();
             description = "**Winner:** **" + solo.name() + "**";
+            thumbnailUrl = avatarUrl(solo.name());
         } else {
             description = "**Winner:** **" + winnerLabel + "**";
+            thumbnailUrl = avatarUrl(winnerLabel);
         }
 
         fields.add(new EmbedField("Mode", mode, true));
-        fields.add(new EmbedField(teamWin ? "Team Kills" : "Winner Kills", String.valueOf(totalWinnerKills), true));
+        if (!isDraw) {
+            fields.add(new EmbedField(teamWin ? "Team Kills" : "Kills", String.valueOf(totalWinnerKills), true));
+        }
         fields.add(new EmbedField("Players", String.valueOf(players), true));
         fields.add(new EmbedField("Duration", PluginConfig.formatDuration(durationSeconds), true));
 
-        if (topKillers != null && !topKillers.isEmpty()) {
+        boolean showTopKillers = topKillers != null && !topKillers.isEmpty()
+            && (teamWin || topKillers.size() > 1 || isDraw);
+        if (showTopKillers) {
             StringBuilder top = new StringBuilder();
             for (int i = 0; i < topKillers.size(); i++) {
                 TopKiller tk = topKillers.get(i);
@@ -106,7 +113,7 @@ public final class DiscordWebhook {
             fields.add(new EmbedField("Top Killers", top.toString(), false));
         }
 
-        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Results", description, fields, "stats.peyaj.lol", VICTORY_COLOR_GOLD);
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Results", description, fields, "stats.peyaj.lol", VICTORY_COLOR_GOLD, thumbnailUrl);
     }
 
     private void sendEmbed(
@@ -115,7 +122,8 @@ public final class DiscordWebhook {
         String description,
         List<EmbedField> fields,
         String footer,
-        int color
+        int color,
+        String thumbnailUrl
     ) {
         URI uri;
         try {
@@ -147,6 +155,9 @@ public final class DiscordWebhook {
             }
             payload.append(']');
         }
+        if (thumbnailUrl != null && !thumbnailUrl.isBlank()) {
+            payload.append(",\"thumbnail\":{\"url\":\"").append(escapeJson(thumbnailUrl)).append("\"}");
+        }
         if (footer != null && !footer.isBlank()) {
             payload.append(",\"footer\":{\"text\":\"").append(escapeJson(footer)).append("\"}");
         }
@@ -167,6 +178,17 @@ public final class DiscordWebhook {
                     logger.warning("Discord webhook returned HTTP " + resp.statusCode());
                 }
             });
+    }
+
+    private static String avatarUrl(String playerName) {
+        if (playerName == null || playerName.isBlank()) {
+            return null;
+        }
+        String sanitized = playerName.trim().replaceAll("[^A-Za-z0-9_]", "");
+        if (sanitized.isEmpty()) {
+            return null;
+        }
+        return "https://mc-heads.net/avatar/" + sanitized + "/128";
     }
 
     private static boolean isConfigured(PluginConfig.Discord cfg) {

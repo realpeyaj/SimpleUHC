@@ -14,6 +14,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -202,7 +203,9 @@ public final class TeamMenu {
                     lore.add("<green>Click to join</green>");
                 }
             }
-            inv.setItem(i, item(banner, title, lore));
+            inv.setItem(i, team != null
+                ? leaderHead(team.leader(), title, lore)
+                : item(banner, title, lore));
         }
 
         if (viewerTeam != null) {
@@ -257,6 +260,26 @@ public final class TeamMenu {
         if (color == NamedTextColor.DARK_PURPLE) return Material.PURPLE_BANNER;
         if (color == NamedTextColor.DARK_RED) return Material.BROWN_BANNER;
         return Material.WHITE_BANNER;
+    }
+
+    private ItemStack leaderHead(UUID leaderId, String name, List<String> loreLines) {
+        ItemStack stack = new ItemStack(Material.PLAYER_HEAD);
+        if (stack.getItemMeta() instanceof SkullMeta meta) {
+            Player online = Bukkit.getPlayer(leaderId);
+            if (online != null) {
+                meta.setPlayerProfile(online.getPlayerProfile());
+            } else {
+                meta.setOwningPlayer(Bukkit.getOfflinePlayer(leaderId));
+            }
+            meta.displayName(plugin.messages().parse(name).decoration(TextDecoration.ITALIC, false));
+            if (!loreLines.isEmpty()) {
+                meta.lore(loreLines.stream()
+                    .map(line -> plugin.messages().parse(line).decoration(TextDecoration.ITALIC, false))
+                    .toList());
+            }
+            stack.setItemMeta(meta);
+        }
+        return stack;
     }
 
     private ItemStack item(Material mat, String name, List<String> loreLines) {

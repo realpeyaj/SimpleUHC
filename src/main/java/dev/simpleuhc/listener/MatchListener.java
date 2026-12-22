@@ -52,6 +52,9 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
+import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
+import io.canvasmc.canvas.event.PlayerPostRespawnAsyncEvent;
+import io.canvasmc.canvas.event.PlayerRespawnAsyncEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -90,9 +93,14 @@ import org.bukkit.potion.PotionEffectType;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 
 public final class MatchListener implements Listener {
+
+    private final Map<UUID, Long> recentRespawnGuard = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> pendingSpectateTarget = new ConcurrentHashMap<>();
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
@@ -165,6 +173,8 @@ public final class MatchListener implements Listener {
         if (!matchEngine.isDisconnectedParticipant(id)) {
             statsStore.evict(id);
         }
+        recentRespawnGuard.remove(id);
+        pendingSpectateTarget.remove(id);
     }
 
     @EventHandler(priority = EventPriority.LOW)
@@ -174,6 +184,7 @@ public final class MatchListener implements Listener {
             return;
         }
         event.deathMessage(null);
+        recentRespawnGuard.put(victim.getUniqueId(), System.currentTimeMillis() + 4_000L);
 
         PluginConfig.GoldenHead headCfg = plugin.pluginConfig().rules().goldenHead();
         if (headCfg.enabled()) {
@@ -199,27 +210,36 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
-        Player player = event.getPlayer();
+        handleRespawn(event.getPlayer(), event::setRespawnLocation);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPlayerRespawnAsync(PlayerRespawnAsyncEvent event) {
+        handleRespawn(event.getPlayer(), event::setRespawnLocation);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerPostRespawn(PlayerPostRespawnEvent event) {
+        handlePostRespawn(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerPostRespawnAsync(PlayerPostRespawnAsyncEvent event) {
+        handlePostRespawn(event.getPlayer());
+    }
+
+    private void handleRespawn(Player player, Consumer<Location> setRespawnLocation) {
         UUID id = player.getUniqueId();
         PluginConfig cfg = plugin.pluginConfig();
-        Location deathLoc = matchEngine.consumeDeathLocation(id);
+        Location deathLoc = matchEngine.deathLocationOf(id);
         boolean returnToLobby = matchEngine.consumePendingLobbyReturn(id);
+        recentRespawnGuard.put(id, System.currentTimeMillis() + 4_000L);
 
         if (!returnToLobby && matchEngine.isSpectator(id)) {
             Location safeSpectate = resolveValidSpectatorRespawn(deathLoc, cfg);
             if (safeSpectate != null) {
-                event.setRespawnLocation(safeSpectate);
-                // Verify 2 ticks later in case another plugin (e.g. Essentials/Worlds) hijacked respawn to vanilla world
-                player.getScheduler().runDelayed(plugin, t -> {
-                    if (matchEngine.isSpectator(id)) {
-                        if (!player.getWorld().getUID().equals(safeSpectate.getWorld().getUID())) {
-                            player.teleportAsync(safeSpectate);
-                        }
-                        player.setGameMode(GameMode.SPECTATOR);
-                    } else {
-                        matchEngine.sendToLobby(player);
-                    }
-                }, null, 2L);
+                pendingSpectateTarget.put(id, safeSpectate);
+                setRespawnLocation.accept(safeSpectate);
                 return;
             }
         }
@@ -230,20 +250,50 @@ public final class MatchListener implements Listener {
             || deathmatchArena.isArenaWorld(player.getWorld(), cfg)
             || worldManager.isLobbyWorld(player.getWorld(), cfg);
         if (shouldSendLobby) {
+            pendingSpectateTarget.remove(id);
             Location lobby = worldManager.getLobbySpawn(cfg);
             if (lobby != null) {
-                event.setRespawnLocation(lobby);
-                player.getScheduler().runDelayed(plugin, t -> {
-                    if (!matchEngine.isParticipantOrSpectator(id)) {
-                        if (!worldManager.isLobbyWorld(player.getWorld(), cfg)) {
-                            matchEngine.sendToLobby(player);
-                        } else if (cfg.lobby().resetPlayerOnJoin()) {
-                            matchEngine.resetPlayerForLobby(player);
-                        }
-                    }
-                }, null, 2L);
+                setRespawnLocation.accept(lobby);
             }
         }
+    }
+
+    private void handlePostRespawn(Player player) {
+        UUID id = player.getUniqueId();
+        PluginConfig cfg = plugin.pluginConfig();
+        Location spectateTarget = pendingSpectateTarget.remove(id);
+        Location deathLoc = matchEngine.consumeDeathLocation(id);
+
+        player.getScheduler().runDelayed(plugin, t -> {
+            if (!player.isOnline()) {
+                return;
+            }
+            if (matchEngine.isSpectator(id)) {
+                Location target = spectateTarget != null ? spectateTarget : resolveValidSpectatorRespawn(deathLoc, cfg);
+                if (target != null && !player.getWorld().getUID().equals(target.getWorld().getUID())) {
+                    matchEngine.safeTeleport(player, target, false);
+                }
+                player.setGameMode(GameMode.SPECTATOR);
+            } else if (!matchEngine.isParticipantOrSpectator(id)) {
+                if (!worldManager.isLobbyWorld(player.getWorld(), cfg)) {
+                    matchEngine.sendToLobby(player);
+                } else if (cfg.lobby().resetPlayerOnJoin()) {
+                    matchEngine.resetPlayerForLobby(player);
+                }
+            }
+        }, null, 2L);
+    }
+
+    private boolean isRespawnGuarded(UUID id) {
+        Long until = recentRespawnGuard.get(id);
+        if (until == null) {
+            return false;
+        }
+        if (System.currentTimeMillis() > until) {
+            recentRespawnGuard.remove(id, until);
+            return false;
+        }
+        return true;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -280,6 +330,9 @@ public final class MatchListener implements Listener {
         UUID id = player.getUniqueId();
         PluginConfig cfg = plugin.pluginConfig();
         if (matchEngine.isParticipantOrSpectator(id) && !matchEngine.isMatchWorld(player.getWorld())) {
+            if (isRespawnGuarded(id)) {
+                return;
+            }
             boolean movedToLobby = worldManager.isLobbyWorld(player.getWorld(), cfg);
             boolean adminManualTp = player.isOp() || player.hasPermission("simpleuhc.admin");
             if (movedToLobby || adminManualTp) {
