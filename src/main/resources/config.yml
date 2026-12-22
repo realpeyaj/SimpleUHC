@@ -204,7 +204,7 @@ actionbar:
 
 scoreboard:
   enabled: true
-  show-in-lobby-idle: true
+  show-in-lobby-idle: false
   update-interval-ticks: 20
   hide-numbers: true
   title: "<yellow><bold>UHC ROYALE</bold></yellow>"
