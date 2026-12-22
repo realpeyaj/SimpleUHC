@@ -3,211 +3,677 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SimpleUHC — Stats &amp; Leaderboards</title>
+  <title>UHC — Competitive Stats</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.cdnfonts.com/css/minecraftia" rel="stylesheet">
   <style>
     :root {
-      --bg: #0e1013;
-      --panel: #16191f;
-      --border: #252a33;
-      --text: #e6e8ec;
-      --muted: #8b93a2;
-      --accent: #b91c1c;
-      --accent-bright: #ef4444;
-      --gold: #eab308;
-      --green: #22c55e;
+      --bg: #0b0d10;
+      --surface: #13161b;
+      --surface-alt: #181c23;
+      --surface-hover: #1e232c;
+      --border: #2a303c;
+      --border-dark: #07080a;
+      --bevel-hi: rgba(255, 255, 255, 0.08);
+      --bevel-lo: rgba(0, 0, 0, 0.55);
+      --text: #eceef2;
+      --muted: #8b94a5;
+      --dim: #5c6474;
+      --red: #991b1b;
+      --red-hi: #b91c1c;
+      --red-glow: #dc2626;
+      --gold: #facc15;
+      --iron: #cbd5e1;
+      --copper: #d97706;
+      --emerald: #4ade80;
+      --font-pixel: 'Minecraftia', 'Silkscreen', monospace;
+      --font-ui: 'Silkscreen', 'JetBrains Mono', monospace;
+      --font-mono: 'JetBrains Mono', monospace;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: var(--bg);
+
+    html, body {
+      min-height: 100%;
+      background-color: var(--bg);
+      /* Deterministic 16x16 dark deepslate pixel tile (zero AI assets) */
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230b0d10'/%3E%3Crect x='0' y='0' width='4' height='2' fill='%230f1216'/%3E%3Crect x='8' y='2' width='5' height='2' fill='%23101318'/%3E%3Crect x='2' y='5' width='6' height='2' fill='%23090b0d'/%3E%3Crect x='11' y='6' width='4' height='3' fill='%230f1217'/%3E%3Crect x='0' y='9' width='5' height='2' fill='%23111419'/%3E%3Crect x='6' y='11' width='6' height='2' fill='%23090a0d'/%3E%3Crect x='13' y='12' width='3' height='2' fill='%23101318'/%3E%3Crect x='1' y='14' width='4' height='2' fill='%230e1115'/%3E%3C/svg%3E");
+      background-size: 64px 64px;
+      image-rendering: pixelated;
       color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 13px;
       line-height: 1.5;
-      padding: 2rem 1rem 4rem;
+      -webkit-font-smoothing: none;
     }
-    .wrap { max-width: 980px; margin: 0 auto; }
-    header {
+
+    /* Pixel Panel & Button Primitives */
+    .mc-panel {
+      background-color: var(--surface);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%2313161b'/%3E%3Crect x='1' y='1' width='2' height='1' fill='%23161a20'/%3E%3Crect x='5' y='4' width='2' height='1' fill='%23101318'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%23171b22'/%3E%3C/svg%3E");
+      background-size: 32px 32px;
+      border: 2px solid var(--border);
+      box-shadow:
+        inset 2px 2px 0 var(--bevel-hi),
+        inset -2px -2px 0 var(--bevel-lo),
+        0 4px 0 rgba(0, 0, 0, 0.45);
+    }
+
+    .mc-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 2px solid var(--border);
+      padding: 8px 13px;
+      font-family: var(--font-ui);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      text-shadow: 2px 2px 0 #000;
+      box-shadow:
+        inset 2px 2px 0 var(--bevel-hi),
+        inset -2px -2px 0 var(--bevel-lo);
+      transition: background 0.1s ease, border-color 0.1s ease;
+    }
+
+    .mc-btn:hover {
+      background: var(--surface-hover);
+      border-color: #3f4758;
+    }
+
+    .mc-btn:active {
+      transform: translateY(1px);
+      box-shadow: inset 2px 2px 0 var(--bevel-lo);
+    }
+
+    .mc-btn.primary,
+    .mc-btn.active {
+      background: var(--red);
+      border-color: var(--red-glow);
+      color: #fff;
+      box-shadow:
+        inset 2px 2px 0 rgba(255, 255, 255, 0.18),
+        inset -2px -2px 0 rgba(0, 0, 0, 0.5);
+    }
+
+    .mc-btn.primary:hover,
+    .mc-btn.active:hover {
+      background: var(--red-hi);
+    }
+
+    .px-icon {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      image-rendering: pixelated;
+    }
+
+    /* Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 13, 16, 0.94);
+      border-bottom: 2px solid var(--border);
+      backdrop-filter: blur(4px);
+    }
+
+    .topbar-inner {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 12px 18px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
-      padding-bottom: 1.25rem;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 1.5rem;
+      gap: 12px;
     }
-    .brand { display: flex; align-items: center; gap: 0.75rem; }
-    .brand-tag {
-      background: var(--accent);
-      color: #fff;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      padding: 0.25rem 0.6rem;
-      border-radius: 6px;
-      font-size: 0.9rem;
-    }
-    .brand h1 { font-size: 1.25rem; font-weight: 700; }
-    .search { display: flex; gap: 0.5rem; }
-    .search input {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 0.5rem 0.75rem;
-      border-radius: 6px;
-      width: 210px;
-      font-size: 0.9rem;
-    }
-    .search button, .tabs button {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 0.5rem 0.85rem;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 0.875rem;
-      font-weight: 600;
-    }
-    .search button:hover, .tabs button:hover { border-color: var(--accent-bright); }
-    .tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
-    .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      margin-bottom: 1.5rem;
-    }
-    .card-header {
-      padding: 0.9rem 1.15rem;
-      border-bottom: 1px solid var(--border);
-      font-weight: 700;
-      font-size: 0.95rem;
+
+    .brand {
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      gap: 12px;
     }
-    .muted { color: var(--muted); font-weight: 400; font-size: 0.82rem; }
-    .player-result { padding: 1rem 1.15rem; display: none; }
-    .player-grid {
+
+    .brand-mark {
+      background: var(--red);
+      border: 2px solid var(--red-glow);
+      color: #fff;
+      font-family: var(--font-pixel);
+      font-size: 13px;
+      line-height: 1;
+      padding: 7px 10px 5px;
+      letter-spacing: 0.08em;
+      text-shadow: 2px 2px 0 #000;
+      box-shadow:
+        inset 2px 2px 0 rgba(255, 255, 255, 0.2),
+        inset -2px -2px 0 rgba(0, 0, 0, 0.5);
+    }
+
+    .brand-text h1 {
+      font-family: var(--font-pixel);
+      font-size: 14px;
+      font-weight: 400;
+      letter-spacing: 0.03em;
+      text-shadow: 2px 2px 0 #000;
+      line-height: 1.3;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .search-form {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    .mc-input {
+      background: #0a0c0f;
+      border: 2px solid var(--border);
+      color: var(--text);
+      padding: 7px 11px;
+      width: 210px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      outline: none;
+      box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.65);
+    }
+
+    .mc-input:focus {
+      border-color: var(--red-glow);
+    }
+
+    .mc-input::placeholder {
+      color: var(--dim);
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 24px 18px 56px;
+    }
+
+    /* Live Telemetry Grid */
+    .telemetry {
+      display: none;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .telemetry.visible {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-      gap: 0.75rem;
-      margin-top: 0.75rem;
     }
-    .stat-box {
-      background: var(--bg);
+
+    .metric-card {
+      padding: 13px 15px;
+    }
+
+    .metric-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-ui);
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .metric-val {
+      font-family: var(--font-pixel);
+      font-size: 15px;
+      color: var(--text);
+      text-shadow: 2px 2px 0 #000;
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      background: var(--emerald);
+      box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.22);
+    }
+
+    .live-dot.in-match {
+      background: var(--red-glow);
+      box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.28);
+    }
+
+    /* Player Lookup Panel */
+    .player-panel {
+      display: none;
+      padding: 16px 18px;
+      margin-bottom: 22px;
+      border-color: var(--red-hi);
+    }
+
+    .player-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .player-id {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .avatar-lg {
+      width: 40px;
+      height: 40px;
+      border: 2px solid var(--border);
+      background: #090b0e;
+      image-rendering: pixelated;
+      box-shadow: 2px 2px 0 #000;
+    }
+
+    .player-name-lg {
+      font-family: var(--font-pixel);
+      font-size: 15px;
+      text-shadow: 2px 2px 0 #000;
+    }
+
+    .player-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+      gap: 10px;
+    }
+
+    .stat-slot {
+      background: #0d1014;
+      border: 2px solid #222732;
+      padding: 9px 10px;
+      box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.5);
+    }
+
+    .stat-slot .k {
+      font-family: var(--font-ui);
+      font-size: 9px;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+    }
+
+    .stat-slot .v {
+      font-family: var(--font-pixel);
+      font-size: 14px;
+      margin-top: 4px;
+      text-shadow: 2px 2px 0 #000;
+    }
+
+    /* Filter Bar */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .refresh-meta {
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    /* Data Panels */
+    .section {
+      margin-bottom: 24px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--surface-alt);
+      border-bottom: 2px solid var(--border);
+    }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--font-pixel);
+      font-size: 12px;
+      font-weight: 400;
+      letter-spacing: 0.04em;
+      text-shadow: 2px 2px 0 #000;
+    }
+
+    .panel-tag {
+      font-family: var(--font-ui);
+      font-size: 10px;
+      color: var(--muted);
+      padding: 3px 7px;
+      background: #0d1014;
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.6rem 0.75rem;
     }
-    .stat-box .label { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; }
-    .stat-box .val { font-size: 1.1rem; font-weight: 700; margin-top: 0.15rem; }
-    .table-scroll { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td { padding: 0.7rem 1rem; text-align: left; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
-    tr:last-child td { border-bottom: none; }
-    .rank-1 { color: var(--gold); font-weight: 800; }
-    .rank-2 { color: #e2e8f0; font-weight: 700; }
-    .rank-3 { color: #f59e0b; font-weight: 700; }
-    .elo { color: var(--green); font-weight: 700; }
-    .empty { padding: 1.5rem; text-align: center; color: var(--muted); }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    th, td {
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid #202530;
+      white-space: nowrap;
+    }
+
+    th {
+      font-family: var(--font-ui);
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+      background: #0f1217;
+      border-bottom: 2px solid var(--border);
+    }
+
+    tbody tr {
+      transition: background 0.08s ease;
+    }
+
+    tbody tr.clickable {
+      cursor: pointer;
+    }
+
+    tbody tr:hover {
+      background: var(--surface-hover);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .player-cell {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+    }
+
+    .avatar-sm {
+      width: 22px;
+      height: 22px;
+      border: 1px solid var(--border);
+      background: #090b0e;
+      image-rendering: pixelated;
+      flex-shrink: 0;
+    }
+
+    .rank-cell {
+      font-family: var(--font-ui);
+      font-size: 11px;
+      color: var(--muted);
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    .rank-1 { color: var(--gold); }
+    .rank-2 { color: var(--iron); }
+    .rank-3 { color: var(--copper); }
+
+    .elo-val {
+      color: var(--emerald);
+      font-weight: 700;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    .mode-badge {
+      display: inline-block;
+      font-family: var(--font-ui);
+      font-size: 10px;
+      padding: 2px 7px;
+      background: #1d1214;
+      border: 1px solid #591c1c;
+      color: #fca5a5;
+    }
+
+    .empty {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-family: var(--font-ui);
+      font-size: 11px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 2px solid var(--border);
+      padding-top: 16px;
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    @media (max-width: 760px) {
+      .telemetry { grid-template-columns: repeat(2, 1fr); }
+      .mc-input { width: 155px; }
+      th, td { padding: 8px 10px; }
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
+  <header class="topbar">
+    <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-tag">UHC</span>
-        <h1>Competitive Leaderboards</h1>
+        <div class="brand-mark">UHC</div>
+        <div class="brand-text">
+          <h1 id="pageTitle">Competitive Leaderboards</h1>
+          <div class="brand-sub">Live Rankings &amp; Match Archive</div>
+        </div>
       </div>
-      <form class="search" id="searchForm">
-        <input id="searchInput" type="text" placeholder="Lookup player..." maxlength="32" autocomplete="off">
-        <button type="submit">Search</button>
+      <form class="search-form" id="searchForm">
+        <input class="mc-input" id="searchInput" type="text" placeholder="Player name..." maxlength="32" autocomplete="off">
+        <button class="mc-btn primary" type="submit">SEARCH</button>
       </form>
-    </header>
+    </div>
+  </header>
 
-    <div class="card player-result" id="playerCard">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong id="playerTitle"></strong>
-        <button id="closePlayer" style="background:none;border:none;color:var(--muted);cursor:pointer;">Close</button>
+  <main class="container">
+    <section class="telemetry" id="telemetry">
+      <div class="mc-panel metric-card">
+        <div class="metric-label"><span class="live-dot" id="liveDot"></span>STATUS</div>
+        <div class="metric-val" id="mPhase">—</div>
       </div>
-      <div class="player-grid" id="playerGrid"></div>
+      <div class="mc-panel metric-card">
+        <div class="metric-label">MODE</div>
+        <div class="metric-val" id="mMode">—</div>
+      </div>
+      <div class="mc-panel metric-card">
+        <div class="metric-label" id="mPlayersLabel">PLAYERS</div>
+        <div class="metric-val" id="mPlayers">—</div>
+      </div>
+      <div class="mc-panel metric-card">
+        <div class="metric-label">BORDER</div>
+        <div class="metric-val" id="mBorder">—</div>
+      </div>
+    </section>
+
+    <section class="mc-panel player-panel" id="playerCard">
+      <div class="player-head-row">
+        <div class="player-id">
+          <img class="avatar-lg" id="playerAvatar" alt="" src="">
+          <div>
+            <div class="player-name-lg" id="playerTitle"></div>
+            <div class="brand-sub" id="playerSub">Competitive Profile</div>
+          </div>
+        </div>
+        <button class="mc-btn" id="closePlayer" type="button">CLOSE</button>
+      </div>
+      <div class="player-stats-grid" id="playerGrid"></div>
+    </section>
+
+    <div class="controls">
+      <div class="tabs" id="tabs">
+        <button class="mc-btn active" data-cat="elo" type="button">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#facc15" d="M1 2h1v2h1V2h2v2h1V2h1v4H1z"/><path fill="#ca8a04" d="M1 6h6v1H1z"/></svg>
+          ELO
+        </button>
+        <button class="mc-btn" data-cat="wins" type="button">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#4ade80" d="M2 1h4v3H5v1H3V4H2z"/><path fill="#16a34a" d="M3 5h2v1H3zM2 6h4v1H2z"/></svg>
+          WINS
+        </button>
+        <button class="mc-btn" data-cat="kills" type="button">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#e2e8f0" d="M5 1h2v2H6v1H5v1H4V4h1V3h1V2H5z"/><path fill="#dc2626" d="M2 4h2v2H2z"/><path fill="#a16207" d="M1 6h2v1H1z"/></svg>
+          KILLS
+        </button>
+        <button class="mc-btn" data-cat="kdr" type="button">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#38bdf8" d="M3 1h2v1H3zM2 2h4v4H2zM3 6h2v1H3z"/><path fill="#0b0d10" d="M3 3h2v2H3z"/></svg>
+          KDR
+        </button>
+        <button class="mc-btn" data-cat="streak" type="button">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#f97316" d="M4 1h1v2h1v3H5v1H3V6H2V3h1V2h1z"/><path fill="#facc15" d="M3 4h2v2H3z"/></svg>
+          STREAK
+        </button>
+        <button class="mc-btn" data-cat="deaths" type="button">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#cbd5e1" d="M2 1h4v1h1v3H6v2H5V6H3v1H2V5H1V2h1z"/><path fill="#0b0d10" d="M2 3h1v1H2zM5 3h1v1H5z"/></svg>
+          DEATHS
+        </button>
+      </div>
+      <div class="refresh-meta" id="updatedAt">Syncing...</div>
     </div>
 
-    <div class="tabs" id="tabs">
-      <button data-cat="elo" class="active">ELO</button>
-      <button data-cat="wins">Wins</button>
-      <button data-cat="kills">Kills</button>
-      <button data-cat="kdr">KDR</button>
-      <button data-cat="streak">Win Streak</button>
-      <button data-cat="deaths">Deaths</button>
-    </div>
-
-    <div class="card">
-      <div class="card-header">
-        <span id="boardTitle">Top ELO</span>
-        <span class="muted" id="updatedAt">Auto-refreshes every 30s</span>
+    <section class="mc-panel section">
+      <div class="panel-header">
+        <h2 class="panel-title">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#dc2626" d="M1 2h2V1h2v1h2v3H6v1H5v1H3V6H2V5H1z"/></svg>
+          <span id="boardTitle">TOP ELO</span>
+        </h2>
+        <span class="panel-tag">TOP 25 · CLICK ROW FOR PROFILE</span>
       </div>
-      <div class="table-scroll">
+      <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>#</th>
-              <th>Player</th>
+              <th>RANK</th>
+              <th>PLAYER</th>
               <th>ELO</th>
-              <th>Wins</th>
-              <th>Win Rate</th>
-              <th>Kills</th>
-              <th>Deaths</th>
+              <th>WINS</th>
+              <th>WIN RATE</th>
+              <th>KILLS</th>
+              <th>DEATHS</th>
               <th>KDR</th>
-              <th>Streak</th>
+              <th>STREAK</th>
             </tr>
           </thead>
           <tbody id="boardBody">
-            <tr><td colspan="9" class="empty">Loading...</td></tr>
+            <tr><td colspan="9" class="empty">Loading rankings...</td></tr>
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <div class="card-header">
-        <span>Recent Matches</span>
-        <span class="muted">Latest 15 completed games</span>
+    <section class="mc-panel section">
+      <div class="panel-header">
+        <h2 class="panel-title">
+          <svg class="px-icon" viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="#facc15" d="M1 1h6v6H1z"/><path fill="#13161b" d="M2 2h4v4H2z"/><path fill="#facc15" d="M3 2h1v3h2v1H3z"/></svg>
+          RECENT MATCHES
+        </h2>
+        <span class="panel-tag">LAST 15 GAMES</span>
       </div>
-      <div class="table-scroll">
+      <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Match</th>
-              <th>Mode</th>
-              <th>Winner</th>
-              <th>Kills</th>
-              <th>Players</th>
-              <th>Duration</th>
+              <th>ID</th>
+              <th>MODE</th>
+              <th>WINNER</th>
+              <th>KILLS</th>
+              <th>PLAYERS</th>
+              <th>DURATION</th>
             </tr>
           </thead>
           <tbody id="historyBody">
-            <tr><td colspan="6" class="empty">Loading...</td></tr>
+            <tr><td colspan="6" class="empty">Loading match history...</td></tr>
           </tbody>
         </table>
       </div>
-    </div>
-  </div>
+    </section>
+
+    <footer>
+      <span>SimpleUHC · Read-Only Competitive Stats</span>
+      <span>Auto-refreshes every 30s</span>
+    </footer>
+  </main>
 
   <script>
-    const labels = { elo: "Top ELO", wins: "Top Wins", kills: "Top Kills", kdr: "Top KDR", streak: "Top Win Streak", deaths: "Most Deaths" };
+    const labels = {
+      elo: "TOP ELO",
+      wins: "TOP WINS",
+      kills: "TOP KILLS",
+      kdr: "TOP KDR",
+      streak: "TOP WIN STREAK",
+      deaths: "MOST DEATHS"
+    };
+    const fallbackAvatar = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%23b5835a'/%3E%3Crect width='8' height='2' fill='%233d2817'/%3E%3Crect x='1' y='4' width='2' height='1' fill='%231e293b'/%3E%3Crect x='5' y='4' width='2' height='1' fill='%231e293b'/%3E%3Crect x='3' y='6' width='2' height='1' fill='%236b3e26'/%3E%3C/svg%3E";
     let activeCategory = "elo";
 
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    const avatarUrl = (name, size) => `https://mc-heads.net/avatar/${encodeURIComponent(name)}/${size}`;
     const fmtDuration = (sec) => {
       const m = Math.floor(sec / 60);
       const s = sec % 60;
       return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
     };
 
+    async function loadLive() {
+      const box = document.getElementById("telemetry");
+      try {
+        const res = await fetch("/api/live");
+        if (!res.ok) return;
+        const d = await res.json();
+        if (d.title) {
+          document.getElementById("pageTitle").textContent = d.title;
+          document.title = `${d.title} — UHC`;
+        }
+        document.getElementById("mPhase").textContent = d.phase;
+        document.getElementById("mMode").textContent = d.mode;
+        document.getElementById("mPlayersLabel").textContent = d.in_match ? "ALIVE" : "QUEUE";
+        document.getElementById("mPlayers").textContent = d.in_match
+          ? (d.alive_teams && d.mode !== "Solo" ? `${d.alive} (${d.alive_teams}T)` : `${d.alive}`)
+          : `${d.queue} / ${d.max_players}`;
+        document.getElementById("mBorder").textContent = `±${d.border_radius}`;
+        const dot = document.getElementById("liveDot");
+        dot.classList.toggle("in-match", Boolean(d.in_match));
+        box.classList.add("visible");
+      } catch {
+        // Optional endpoint for standalone mode
+      }
+    }
+
     async function loadBoard() {
-      document.getElementById("boardTitle").textContent = labels[activeCategory] || "Leaderboard";
+      document.getElementById("boardTitle").textContent = labels[activeCategory] || "LEADERBOARD";
       const body = document.getElementById("boardBody");
       try {
         const res = await fetch(`/api/leaderboard?category=${encodeURIComponent(activeCategory)}&limit=25`);
@@ -218,11 +684,16 @@
         }
         body.innerHTML = data.entries.map((p, idx) => {
           const rank = idx + 1;
-          const cls = rank <= 3 ? `rank-${rank}` : "";
-          return `<tr>
-            <td class="${cls}">#${rank}</td>
-            <td>${esc(p.name)}</td>
-            <td class="elo">${p.elo}</td>
+          const rankCls = rank <= 3 ? `rank-${rank}` : "";
+          return `<tr class="clickable" data-player="${esc(p.name)}">
+            <td class="rank-cell ${rankCls}">#${rank}</td>
+            <td>
+              <div class="player-cell">
+                <img class="avatar-sm" src="${avatarUrl(p.name, 24)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${fallbackAvatar}'">
+                <span>${esc(p.name)}</span>
+              </div>
+            </td>
+            <td class="elo-val">${p.elo}</td>
             <td>${p.wins}</td>
             <td>${p.winrate.toFixed(1)}%</td>
             <td>${p.kills}</td>
@@ -231,7 +702,7 @@
             <td>${p.win_streak}</td>
           </tr>`;
         }).join("");
-        document.getElementById("updatedAt").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+        document.getElementById("updatedAt").textContent = `Synced ${new Date().toLocaleTimeString()}`;
       } catch {
         body.innerHTML = '<tr><td colspan="9" class="empty">Unable to reach stats API.</td></tr>';
       }
@@ -247,9 +718,14 @@
           return;
         }
         body.innerHTML = data.matches.map((m) => `<tr>
-          <td class="muted">#${m.id}</td>
-          <td>${esc(m.mode)}</td>
-          <td><strong>${esc(m.winner)}</strong></td>
+          <td class="rank-cell">#${m.id}</td>
+          <td><span class="mode-badge">${esc(m.mode)}</span></td>
+          <td>
+            <div class="player-cell">
+              <img class="avatar-sm" src="${avatarUrl(m.winner, 24)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${fallbackAvatar}'">
+              <span>${esc(m.winner)}</span>
+            </div>
+          </td>
           <td>${m.winner_kills}</td>
           <td>${m.participants}</td>
           <td>${fmtDuration(m.duration_seconds)}</td>
@@ -259,56 +735,78 @@
       }
     }
 
-    document.getElementById("tabs").addEventListener("click", (e) => {
-      if (e.target.tagName !== "BUTTON") return;
-      document.querySelectorAll("#tabs button").forEach((b) => b.classList.remove("active"));
-      e.target.classList.add("active");
-      activeCategory = e.target.dataset.cat;
-      loadBoard();
-    });
-
-    document.getElementById("searchForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const name = document.getElementById("searchInput").value.trim();
-      if (!name) return;
+    async function lookupPlayer(name) {
+      const clean = name.trim();
+      if (!clean) return;
       const card = document.getElementById("playerCard");
       const title = document.getElementById("playerTitle");
+      const sub = document.getElementById("playerSub");
+      const avatar = document.getElementById("playerAvatar");
       const grid = document.getElementById("playerGrid");
       try {
-        const res = await fetch(`/api/player?name=${encodeURIComponent(name)}`);
+        const res = await fetch(`/api/player?name=${encodeURIComponent(clean)}`);
         if (!res.ok) {
-          title.textContent = `Player "${name}" not found`;
+          avatar.src = fallbackAvatar;
+          title.textContent = clean;
+          sub.textContent = "Player not found in records";
           grid.innerHTML = "";
           card.style.display = "block";
+          card.scrollIntoView({ behavior: "smooth", block: "nearest" });
           return;
         }
         const p = await res.json();
+        avatar.onerror = () => { avatar.onerror = null; avatar.src = fallbackAvatar; };
+        avatar.src = avatarUrl(p.name, 48);
         title.textContent = p.name;
+        sub.textContent = `${p.games_played} matches played`;
         grid.innerHTML = [
           ["ELO", p.elo],
-          ["Wins", p.wins],
-          ["Win Rate", `${p.winrate.toFixed(1)}%`],
-          ["Kills", p.kills],
-          ["Deaths", p.deaths],
+          ["WINS", p.wins],
+          ["WIN RATE", `${p.winrate.toFixed(1)}%`],
+          ["KILLS", p.kills],
+          ["DEATHS", p.deaths],
           ["KDR", p.kdr.toFixed(2)],
-          ["Games", p.games_played],
-          ["Streak", p.win_streak],
-        ].map(([k, v]) => `<div class="stat-box"><div class="label">${k}</div><div class="val">${esc(v)}</div></div>`).join("");
+          ["STREAK", p.win_streak],
+          ["GAMES", p.games_played]
+        ].map(([k, v]) => `<div class="stat-slot"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("");
         card.style.display = "block";
+        card.scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch {
-        title.textContent = "Lookup failed";
+        avatar.src = fallbackAvatar;
+        title.textContent = "Lookup Failed";
+        sub.textContent = "Stats API unreachable";
         grid.innerHTML = "";
         card.style.display = "block";
       }
+    }
+
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-cat]");
+      if (!btn) return;
+      document.querySelectorAll("#tabs button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeCategory = btn.dataset.cat;
+      loadBoard();
+    });
+
+    document.getElementById("boardBody").addEventListener("click", (e) => {
+      const row = e.target.closest("tr[data-player]");
+      if (row) lookupPlayer(row.dataset.player);
+    });
+
+    document.getElementById("searchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      lookupPlayer(document.getElementById("searchInput").value);
     });
 
     document.getElementById("closePlayer").addEventListener("click", () => {
       document.getElementById("playerCard").style.display = "none";
     });
 
+    loadLive();
     loadBoard();
     loadHistory();
-    setInterval(() => { loadBoard(); loadHistory(); }, 30000);
+    setInterval(() => { loadLive(); loadBoard(); loadHistory(); }, 30000);
   </script>
 </body>
 </html>
