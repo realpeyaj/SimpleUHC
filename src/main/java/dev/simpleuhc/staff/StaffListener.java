@@ -29,7 +29,6 @@ public final class StaffListener implements Listener {
         if (!plugin.pluginConfig().staff().oreAlertMaterials().contains(block.getType())) {
             return;
         }
-        String prettyName = block.getType().name().toLowerCase().replace('_', ' ');
-        staffManager.notifyOreMined(event.getPlayer(), prettyName, block.getY());
+        staffManager.notifyOreMined(event.getPlayer(), block.getType(), block.getY());
     }
 }

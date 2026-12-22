@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 public final class ScenarioManager {
 
     private final Set<Scenario> active = ConcurrentHashMap.newKeySet();
+    private volatile String cachedFormattedList = "None";
 
     public ScenarioManager(PluginConfig config) {
         resetToDefaults(config);
@@ -19,6 +20,7 @@ public final class ScenarioManager {
     public void resetToDefaults(PluginConfig config) {
         active.clear();
         active.addAll(config.scenarios().defaultEnabled());
+        rebuildFormattedCache();
     }
 
     public boolean isActive(Scenario scenario) {
@@ -30,19 +32,27 @@ public final class ScenarioManager {
     }
 
     public boolean toggle(Scenario scenario) {
-        if (active.contains(scenario)) {
-            active.remove(scenario);
-            return false;
+        boolean enabled;
+        if (active.remove(scenario)) {
+            enabled = false;
+        } else {
+            active.add(scenario);
+            enabled = true;
         }
-        active.add(scenario);
-        return true;
+        rebuildFormattedCache();
+        return enabled;
     }
 
     public String formatActiveList() {
+        return cachedFormattedList;
+    }
+
+    private void rebuildFormattedCache() {
         if (active.isEmpty()) {
-            return "None";
+            cachedFormattedList = "None";
+            return;
         }
-        return active.stream()
+        cachedFormattedList = active.stream()
             .sorted(Comparator.comparing(Scenario::displayName))
             .map(Scenario::displayName)
             .collect(Collectors.joining(", "));

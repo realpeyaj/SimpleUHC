@@ -35,12 +35,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 
 /**
@@ -72,11 +73,11 @@ public final class SupplyCrateManager {
     private final SimpleUHC plugin;
     private final DeathmatchArena deathmatchArena;
     private final GoldenHeadRecipe goldenHeadRecipe;
-    private final Random random = new Random();
 
     private final List<LootEntry> customEntries = new ArrayList<>();
     private final Map<CratePos, ActiveCrate> cratesByChest = new ConcurrentHashMap<>();
     private final Set<CratePos> protectedBlocks = ConcurrentHashMap.newKeySet();
+    private final AtomicLong dropGeneration = new AtomicLong(0L);
 
     public SupplyCrateManager(SimpleUHC plugin, DeathmatchArena deathmatchArena, GoldenHeadRecipe goldenHeadRecipe) {
         this.plugin = plugin;
@@ -176,6 +177,7 @@ public final class SupplyCrateManager {
         int chestY = groundY + 1;
         float dropHeight = 28.0f;
         int dropTicks = 30;
+        long gen = dropGeneration.get();
         Location anchor = new Location(world, x, chestY, z);
 
         BlockDisplay display = world.spawn(anchor, BlockDisplay.class, bd -> {
@@ -192,7 +194,7 @@ public final class SupplyCrateManager {
 
         // Kick off smooth client-side 60fps glide on the next tick so clients receive the high start position first
         Bukkit.getRegionScheduler().runDelayed(plugin, world, x >> 4, z >> 4, t -> {
-            if (display.isValid()) {
+            if (display.isValid() && dropGeneration.get() == gen) {
                 display.setInterpolationDelay(0);
                 display.setInterpolationDuration(dropTicks);
                 display.setTransformation(new Transformation(
@@ -207,7 +209,7 @@ public final class SupplyCrateManager {
         AtomicInteger step = new AtomicInteger(0);
         int totalSteps = dropTicks / 2;
         Bukkit.getRegionScheduler().runAtFixedRate(plugin, world, x >> 4, z >> 4, task -> {
-            if (!plugin.isEnabled() || !display.isValid()) {
+            if (!plugin.isEnabled() || !display.isValid() || dropGeneration.get() != gen) {
                 if (display.isValid()) {
                     display.remove();
                 }
@@ -335,7 +337,8 @@ public final class SupplyCrateManager {
         }
         int minItems = cfg.minItems();
         int maxItems = Math.max(minItems, cfg.maxItems());
-        int rolls = minItems + (maxItems > minItems ? random.nextInt(maxItems - minItems + 1) : 0);
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        int rolls = minItems + (maxItems > minItems ? rng.nextInt(maxItems - minItems + 1) : 0);
 
         List<LootEntry> remaining = new ArrayList<>(pool);
         List<Integer> slots = new ArrayList<>(27);
@@ -344,9 +347,9 @@ public final class SupplyCrateManager {
         }
 
         for (int i = 0; i < rolls && !remaining.isEmpty() && !slots.isEmpty(); i++) {
-            LootEntry picked = pickWeighted(remaining);
+            LootEntry picked = pickWeighted(remaining, rng);
             remaining.remove(picked);
-            int slotIdx = random.nextInt(slots.size());
+            int slotIdx = rng.nextInt(slots.size());
             int slot = slots.remove(slotIdx);
             inv.setItem(slot, picked.item().clone());
         }
@@ -401,12 +404,12 @@ public final class SupplyCrateManager {
         return stack;
     }
 
-    private LootEntry pickWeighted(List<LootEntry> entries) {
+    private LootEntry pickWeighted(List<LootEntry> entries, ThreadLocalRandom rng) {
         int totalWeight = 0;
         for (LootEntry e : entries) {
             totalWeight += Math.max(1, e.weight());
         }
-        int roll = random.nextInt(Math.max(1, totalWeight));
+        int roll = rng.nextInt(Math.max(1, totalWeight));
         int cursor = 0;
         for (LootEntry e : entries) {
             cursor += Math.max(1, e.weight());
@@ -488,6 +491,7 @@ public final class SupplyCrateManager {
     }
 
     public void clearAll() {
+        dropGeneration.incrementAndGet();
         cratesByChest.clear();
         protectedBlocks.clear();
     }

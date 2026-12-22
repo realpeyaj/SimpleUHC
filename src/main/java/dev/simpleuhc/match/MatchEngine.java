@@ -132,6 +132,8 @@ public final class MatchEngine {
             tickerTask = null;
         }
         this.matchWorlds = null;
+        queueCooldowns.clear();
+        pendingLobbyReturn.clear();
         clearMatchState();
     }
 
@@ -321,6 +323,7 @@ public final class MatchEngine {
         if (!alive.remove(id)) {
             return;
         }
+        displayedHealth.remove(id);
         combatLogger.markReconnected(id);
         CombatTag tag = combatTags.remove(id);
         PluginConfig cfg = plugin.pluginConfig();
@@ -364,15 +367,16 @@ public final class MatchEngine {
 
         plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
         plugin.messages().send(player, "match.forfeited");
-        checkWinCondition();
+        scheduleWinConditionCheck();
     }
 
     public void handlePlayerLeftMatchWorld(UUID uuid) {
         spectators.remove(uuid);
         if (phase.isActiveMatch() && phase != MatchPhase.SCATTERING && alive.remove(uuid)) {
+            displayedHealth.remove(uuid);
             combatLogger.markReconnected(uuid);
             combatTags.remove(uuid);
-            checkWinCondition();
+            scheduleWinConditionCheck();
         }
     }
 
@@ -1148,6 +1152,7 @@ public final class MatchEngine {
         if (!alive.remove(victimId)) {
             return;
         }
+        displayedHealth.remove(victimId);
         deathLocations.put(victimId, victim.getLocation().clone());
         combatLogger.markReconnected(victimId);
         CombatTag tag = combatTags.remove(victimId);
@@ -1197,12 +1202,13 @@ public final class MatchEngine {
                 sendToLobby(victim);
             }
         }
-        checkWinCondition();
+        scheduleWinConditionCheck();
     }
 
     public void handleDisconnect(Player player) {
         UUID id = player.getUniqueId();
         queueCooldowns.remove(id);
+        pendingLobbyReturn.remove(id);
         removeFromQueueQuietly(id);
         if (!alive.contains(id) || !phase.isActiveMatch()) {
             return;
@@ -1235,6 +1241,7 @@ public final class MatchEngine {
         if (!alive.remove(id)) {
             return;
         }
+        displayedHealth.remove(id);
         combatLogger.markReconnected(id);
         combatTags.remove(id);
 
@@ -1288,7 +1295,7 @@ public final class MatchEngine {
                 "alive", String.valueOf(alive.size())
             ));
         }
-        checkWinCondition();
+        scheduleWinConditionCheck();
     }
 
     public void handleReconnect(Player player) {
@@ -1381,6 +1388,7 @@ public final class MatchEngine {
         if (!alive.remove(uuid)) {
             return;
         }
+        displayedHealth.remove(uuid);
         PluginConfig cfg = plugin.pluginConfig();
         PlayerStats stats = statsStore.getCached(uuid, name);
         int newElo = Math.max(cfg.elo().minElo(), stats.elo() - (cfg.elo().kFactor() / 2));
@@ -1403,6 +1411,17 @@ public final class MatchEngine {
         statsStore.update(victimStats.withDeath(res.newVictimElo()));
         statsStore.flush(killerId);
         statsStore.flush(victimId);
+    }
+
+    /**
+     * Ensures win-condition checks and phase transitions into ENDED always execute on the
+     * GlobalRegionScheduler, avoiding cross-thread phase races with region-thread deaths/quits.
+     */
+    private void scheduleWinConditionCheck() {
+        if (!plugin.isEnabled()) {
+            return;
+        }
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> checkWinCondition());
     }
 
     private void checkWinCondition() {

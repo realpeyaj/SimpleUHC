@@ -30,6 +30,10 @@ public final class StaffManager {
         return vanished.contains(uuid);
     }
 
+    public int vanishedCount() {
+        return vanished.size();
+    }
+
     public boolean toggleStaffMode(Player player) {
         UUID id = player.getUniqueId();
         if (staffMode.remove(id)) {
@@ -63,14 +67,22 @@ public final class StaffManager {
         } else {
             vanished.remove(id);
         }
+        if (!plugin.isEnabled()) {
+            return;
+        }
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             if (viewer.getUniqueId().equals(id) || viewer.hasPermission("simpleuhc.staff")) {
                 continue;
             }
             viewer.getScheduler().run(plugin, task -> {
+                if (!target.isOnline()) {
+                    return;
+                }
                 if (hide) {
-                    viewer.hidePlayer(plugin, target);
-                } else {
+                    if (viewer.canSee(target)) {
+                        viewer.hidePlayer(plugin, target);
+                    }
+                } else if (!viewer.canSee(target)) {
                     viewer.showPlayer(plugin, target);
                 }
             }, null);
@@ -78,13 +90,13 @@ public final class StaffManager {
     }
 
     public void applyVanishToViewer(Player viewer) {
-        if (viewer.hasPermission("simpleuhc.staff")) {
+        if (vanished.isEmpty() || viewer.hasPermission("simpleuhc.staff") || !plugin.isEnabled()) {
             return;
         }
         viewer.getScheduler().run(plugin, task -> {
             for (UUID hiddenId : vanished) {
                 Player hidden = Bukkit.getPlayer(hiddenId);
-                if (hidden != null && hidden.isOnline()) {
+                if (hidden != null && hidden.isOnline() && viewer.canSee(hidden)) {
                     viewer.hidePlayer(plugin, hidden);
                 }
             }
@@ -104,7 +116,7 @@ public final class StaffManager {
         return enabled;
     }
 
-    public void notifyOreMined(Player miner, String oreName, int y) {
+    public void notifyOreMined(Player miner, org.bukkit.Material oreMaterial, int y) {
         var staffCfg = plugin.pluginConfig().staff();
         if (!staffCfg.oreAlertsEnabled()) {
             return;
@@ -117,6 +129,7 @@ public final class StaffManager {
         }
         lastOreAlertMillis.put(miner.getUniqueId(), now);
 
+        String oreName = oreMaterial.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
         var message = plugin.messages().prefixed("staff.ore-alert", Map.of(
             "player", miner.getName(),
             "ore", oreName,

@@ -116,6 +116,10 @@ public final class SimpleUHC extends JavaPlugin {
         }
         if (deathmatchArena != null && pluginConfig != null) {
             deathmatchArena.flushRecoverySync(pluginConfig);
+            deathmatchArena.clearTracking();
+        }
+        if (supplyCrateManager != null) {
+            supplyCrateManager.clearAll();
         }
         if (matchEngine != null) {
             matchEngine.shutdown();

@@ -69,8 +69,8 @@ import org.bukkit.potion.PotionEffectType;
 
 import java.util.Map;
 import java.util.Optional;
-import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class MatchListener implements Listener {
 
@@ -85,7 +85,6 @@ public final class MatchListener implements Listener {
     private final StatsStore statsStore;
     private final ScoreboardService scoreboardService;
     private final MatchHudService matchHudService;
-    private final Random random = new Random();
 
     public MatchListener(
         SimpleUHC plugin,
@@ -130,6 +129,7 @@ public final class MatchListener implements Listener {
         scoreboardService.detach(id);
         matchHudService.detach(id);
         staffManager.handleQuit(id);
+        teamManager.handleQuit(id);
         matchEngine.handleDisconnect(player);
         if (!matchEngine.isDisconnectedParticipant(id)) {
             statsStore.evict(id);
@@ -231,7 +231,8 @@ public final class MatchListener implements Listener {
         if (!raw.startsWith("/")) {
             return;
         }
-        String firstToken = raw.substring(1).split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        int space = raw.indexOf(' ');
+        String firstToken = (space > 0 ? raw.substring(1, space) : raw.substring(1)).toLowerCase(java.util.Locale.ROOT);
         int colon = firstToken.indexOf(':');
         String baseCommand = colon >= 0 ? firstToken.substring(colon + 1) : firstToken;
 
@@ -510,11 +511,11 @@ public final class MatchListener implements Listener {
         }
 
         if (Tag.LEAVES.isTagged(block.getType()) && cfg.rules().appleDropRate() > 0.0) {
-            if (random.nextDouble() < cfg.rules().appleDropRate()) {
+            if (ThreadLocalRandom.current().nextDouble() < cfg.rules().appleDropRate()) {
                 block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.APPLE));
             }
         } else if (block.getType() == Material.GRAVEL && cfg.rules().flintDropRate() > 0.0) {
-            if (random.nextDouble() < cfg.rules().flintDropRate()) {
+            if (ThreadLocalRandom.current().nextDouble() < cfg.rules().flintDropRate()) {
                 event.setDropItems(false);
                 block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.FLINT));
             }
@@ -528,7 +529,7 @@ public final class MatchListener implements Listener {
             return;
         }
         double rate = plugin.pluginConfig().rules().appleDropRate();
-        if (rate > 0.0 && random.nextDouble() < rate) {
+        if (rate > 0.0 && ThreadLocalRandom.current().nextDouble() < rate) {
             block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), new ItemStack(Material.APPLE));
         }
     }

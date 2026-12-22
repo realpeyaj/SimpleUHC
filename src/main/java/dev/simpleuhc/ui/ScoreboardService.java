@@ -42,12 +42,27 @@ public final class ScoreboardService {
     private static final String HEALTH_OBJECTIVE_NAME = "simpleuhc_hp";
     private static final int MAX_LINES = 15;
     private static final String[] ROW_KEYS = new String[MAX_LINES];
+    private static final Component[] BLANK_COMPONENTS = new Component[MAX_LINES];
 
     static {
         for (int i = 0; i < MAX_LINES; i++) {
             ROW_KEYS[i] = "r" + (i < 10 ? "0" : "") + i;
+            BLANK_COMPONENTS[i] = Component.text(" ".repeat(i + 1));
         }
     }
+
+    private record SharedSnapshot(
+        String queue,
+        String max,
+        String status,
+        String mode,
+        String phase,
+        String time,
+        String alive,
+        String borderRadius,
+        String borderDiameter,
+        String scenarios
+    ) {}
 
     private static final class BoardState {
         final Scoreboard board;
@@ -98,7 +113,8 @@ public final class ScoreboardService {
         ensureTaskRunning();
         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
             if (player.isOnline() && tracked.contains(player.getUniqueId())) {
-                render(player);
+                PluginConfig cfg = plugin.pluginConfig();
+                render(player, cfg, buildSharedSnapshot(cfg));
             }
         });
     }
@@ -134,23 +150,27 @@ public final class ScoreboardService {
         }
         long interval = plugin.pluginConfig().scoreboard().updateIntervalTicks();
         globalTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
-            if (!plugin.pluginConfig().scoreboard().enabled()) {
+            PluginConfig cfg = plugin.pluginConfig();
+            if (!cfg.scoreboard().enabled()) {
                 detachAll();
                 return;
             }
+            if (tracked.isEmpty()) {
+                return;
+            }
+            SharedSnapshot shared = buildSharedSnapshot(cfg);
             for (UUID id : tracked) {
                 Player player = Bukkit.getPlayer(id);
                 if (player == null || !player.isOnline()) {
                     detach(id);
                     continue;
                 }
-                render(player);
+                render(player, cfg, shared);
             }
         }, 1L, interval);
     }
 
-    private void render(Player player) {
-        PluginConfig cfg = plugin.pluginConfig();
+    private void render(Player player, PluginConfig cfg, SharedSnapshot shared) {
         PluginConfig.Scoreboard sbCfg = cfg.scoreboard();
         UUID id = player.getUniqueId();
         boolean inMatch = matchEngine.isParticipantOrSpectator(id);
@@ -214,16 +234,17 @@ public final class ScoreboardService {
         }
 
         List<String> templates = inMatch ? sbCfg.matchLines() : sbCfg.lobbyLines();
-        Map<String, String> placeholders = buildPlaceholders(player, cfg);
+        PlayerStats stats = statsStore.getCached(id, player.getName());
+        int kills = matchEngine.killsOf(id);
 
         int count = Math.min(MAX_LINES, templates.size());
         boolean countChanged = count != state.lastLineCount;
         for (int i = 0; i < count; i++) {
-            String renderedRaw = applyPlaceholders(templates.get(i), placeholders);
+            String renderedRaw = resolveLine(templates.get(i), shared, stats, kills, id);
             if (countChanged || !Objects.equals(state.lastLines[i], renderedRaw)) {
                 state.lastLines[i] = renderedRaw;
                 Component component = renderedRaw.isEmpty()
-                    ? Component.text(" ".repeat(i + 1))
+                    ? BLANK_COMPONENTS[i]
                     : plugin.messages().parse(renderedRaw);
                 Score score = state.objective.getScore(ROW_KEYS[i]);
                 score.customName(component);
@@ -326,11 +347,8 @@ public final class ScoreboardService {
         }
     }
 
-    private Map<String, String> buildPlaceholders(Player player, PluginConfig cfg) {
-        UUID id = player.getUniqueId();
-        PlayerStats stats = statsStore.getCached(id, player.getName());
+    private SharedSnapshot buildSharedSnapshot(PluginConfig cfg) {
         MatchPhase phase = matchEngine.phase();
-
         String status;
         if (phase == MatchPhase.PREPARING) {
             status = "Preparing " + plugin.worldManager().standbyProgressPercent() + "%";
@@ -339,38 +357,66 @@ public final class ScoreboardService {
         } else {
             status = "Waiting";
         }
-
         int teamSize = cfg.queue().teamSize();
         String mode = teamSize <= 1 ? "Solo" : "To" + teamSize;
-        String teamName = teamManager.teamOf(id).map(TeamManager.UhcTeam::name).orElse("None");
-
-        Map<String, String> map = new HashMap<>(16);
-        map.put("queue", String.valueOf(matchEngine.queue().size()));
-        map.put("max", String.valueOf(cfg.queue().maxPlayers()));
-        map.put("status", status);
-        map.put("mode", mode);
-        map.put("phase", phase.label());
-        map.put("time", PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()));
-        map.put("alive", String.valueOf(matchEngine.alive().size()));
-        map.put("kills", String.valueOf(matchEngine.killsOf(id)));
-        map.put("border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius())));
-        map.put("border_diameter", String.valueOf((int) Math.round(matchEngine.currentBorderDiameter())));
-        map.put("elo", String.valueOf(stats.elo()));
-        map.put("wins", String.valueOf(stats.wins()));
-        map.put("kdr", String.format("%.2f", stats.kdr()));
-        map.put("team", teamName);
-        map.put("scenarios", scenarioManager.formatActiveList());
-        return map;
+        return new SharedSnapshot(
+            String.valueOf(matchEngine.queue().size()),
+            String.valueOf(cfg.queue().maxPlayers()),
+            status,
+            mode,
+            phase.label(),
+            PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()),
+            String.valueOf(matchEngine.alive().size()),
+            String.valueOf((int) Math.round(matchEngine.currentBorderRadius())),
+            String.valueOf((int) Math.round(matchEngine.currentBorderDiameter())),
+            scenarioManager.formatActiveList()
+        );
     }
 
-    private static String applyPlaceholders(String template, Map<String, String> placeholders) {
-        if (template.isEmpty() || template.indexOf('{') < 0) {
+    /**
+     * Single-pass placeholder substitution avoiding per-player HashMap allocations and 16-pass String.replace scans.
+     */
+    private String resolveLine(String template, SharedSnapshot shared, PlayerStats stats, int kills, UUID playerId) {
+        int open = template.indexOf('{');
+        if (open < 0) {
             return template;
         }
-        String result = template;
-        for (var entry : placeholders.entrySet()) {
-            result = result.replace("{" + entry.getKey() + "}", entry.getValue());
+        StringBuilder out = new StringBuilder(template.length() + 16);
+        int cursor = 0;
+        while (open >= 0) {
+            int close = template.indexOf('}', open + 1);
+            if (close < 0) {
+                break;
+            }
+            out.append(template, cursor, open);
+            String key = template.substring(open + 1, close);
+            String replacement = switch (key) {
+                case "queue" -> shared.queue();
+                case "max" -> shared.max();
+                case "status" -> shared.status();
+                case "mode" -> shared.mode();
+                case "phase" -> shared.phase();
+                case "time" -> shared.time();
+                case "alive" -> shared.alive();
+                case "border_radius" -> shared.borderRadius();
+                case "border_diameter" -> shared.borderDiameter();
+                case "scenarios" -> shared.scenarios();
+                case "kills" -> String.valueOf(kills);
+                case "elo" -> String.valueOf(stats.elo());
+                case "wins" -> String.valueOf(stats.wins());
+                case "kdr" -> String.format("%.2f", stats.kdr());
+                case "team" -> teamManager.teamOf(playerId).map(TeamManager.UhcTeam::name).orElse("None");
+                default -> null;
+            };
+            if (replacement != null) {
+                out.append(replacement);
+            } else {
+                out.append(template, open, close + 1);
+            }
+            cursor = close + 1;
+            open = template.indexOf('{', cursor);
         }
-        return result;
+        out.append(template, cursor, template.length());
+        return out.toString();
     }
 }

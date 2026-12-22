@@ -11,12 +11,14 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -39,12 +41,16 @@ public final class SqliteStatsStore implements StatsStore {
     private final int startingElo;
     private final Logger logger;
     private final ConcurrentHashMap<UUID, PlayerStats> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Long> versions = new ConcurrentHashMap<>();
+    private final Set<UUID> dirty = ConcurrentHashMap.newKeySet();
+    private final AtomicLong versionClock = new AtomicLong(0L);
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "SimpleUHC-SQLite");
         t.setDaemon(true);
         return t;
     });
 
+    private volatile boolean closed = false;
     private HikariDataSource dataSource;
 
     public SqliteStatsStore(Path databasePath, int startingElo, Logger logger) {
@@ -58,7 +64,8 @@ public final class SqliteStatsStore implements StatsStore {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl("jdbc:sqlite:" + databasePath.toAbsolutePath());
         config.setPoolName("SimpleUHC-SQLite");
-        config.setMaximumPoolSize(2);
+        // Single-threaded IO executor + SQLite single-writer model: 1 pooled connection avoids idle native memory
+        config.setMaximumPoolSize(1);
         config.setConnectionInitSql("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;");
         this.dataSource = new HikariDataSource(config);
 
@@ -83,23 +90,48 @@ public final class SqliteStatsStore implements StatsStore {
 
     @Override
     public PlayerStats getCached(UUID uuid, String fallbackName) {
-        return cache.computeIfAbsent(uuid, id -> PlayerStats.initial(id, fallbackName, startingElo));
+        PlayerStats existing = cache.get(uuid);
+        return existing != null ? existing : PlayerStats.initial(uuid, fallbackName, startingElo);
     }
 
     @Override
     public CompletableFuture<PlayerStats> load(UUID uuid, String name) {
+        if (closed) {
+            return CompletableFuture.completedFuture(getCached(uuid, name));
+        }
+        long expectedVersion = versions.getOrDefault(uuid, 0L);
         return CompletableFuture.supplyAsync(() -> {
             try (Connection conn = dataSource.getConnection();
                  PreparedStatement ps = conn.prepareStatement("SELECT * FROM player_stats WHERE uuid = ?")) {
                 ps.setString(1, uuid.toString());
+                PlayerStats loaded;
+                boolean needsWrite;
                 try (ResultSet rs = ps.executeQuery()) {
-                    PlayerStats loaded = rs.next()
-                        ? readRow(rs).withName(name)
-                        : PlayerStats.initial(uuid, name, startingElo);
-                    cache.put(uuid, loaded);
-                    writeRow(conn, loaded);
-                    return loaded;
+                    if (rs.next()) {
+                        PlayerStats existing = readRow(rs);
+                        needsWrite = !name.equals(existing.lastKnownName());
+                        loaded = needsWrite ? existing.withName(name) : existing;
+                    } else {
+                        loaded = PlayerStats.initial(uuid, name, startingElo);
+                        needsWrite = true;
+                    }
                 }
+                // Only install loaded row if no concurrent update/reset mutated this UUID in the meantime
+                PlayerStats[] resultHolder = new PlayerStats[1];
+                cache.compute(uuid, (id, current) -> {
+                    long currentVersion = versions.getOrDefault(id, 0L);
+                    if (current != null && currentVersion != expectedVersion) {
+                        resultHolder[0] = current;
+                        return current;
+                    }
+                    versions.put(id, versionClock.incrementAndGet());
+                    resultHolder[0] = loaded;
+                    return loaded;
+                });
+                if (needsWrite && resultHolder[0] == loaded) {
+                    writeRow(conn, loaded);
+                }
+                return resultHolder[0];
             } catch (SQLException e) {
                 logger.log(Level.WARNING, "Failed to load stats for " + uuid, e);
                 return getCached(uuid, name);
@@ -109,25 +141,41 @@ public final class SqliteStatsStore implements StatsStore {
 
     @Override
     public void update(PlayerStats stats) {
-        cache.put(stats.uuid(), stats);
+        UUID id = stats.uuid();
+        cache.compute(id, (k, prev) -> {
+            versions.put(k, versionClock.incrementAndGet());
+            return stats;
+        });
+        dirty.add(id);
     }
 
     @Override
     public CompletableFuture<Void> reset(UUID uuid, String name) {
         PlayerStats fresh = PlayerStats.initial(uuid, name, startingElo);
-        cache.put(uuid, fresh);
+        update(fresh);
         return flush(uuid);
     }
 
     @Override
     public CompletableFuture<Void> flush(UUID uuid) {
-        PlayerStats snapshot = cache.get(uuid);
-        if (snapshot == null) {
+        if (closed) {
             return CompletableFuture.completedFuture(null);
         }
+        PlayerStats snapshot = cache.get(uuid);
+        if (snapshot == null) {
+            dirty.remove(uuid);
+            return CompletableFuture.completedFuture(null);
+        }
+        long snapshotVersion = versions.getOrDefault(uuid, 0L);
         return CompletableFuture.runAsync(() -> {
+            PlayerStats latest = cache.get(uuid);
+            PlayerStats toWrite = latest != null ? latest : snapshot;
+            long latestVersion = versions.getOrDefault(uuid, snapshotVersion);
             try (Connection conn = dataSource.getConnection()) {
-                writeRow(conn, snapshot);
+                writeRow(conn, toWrite);
+                if (versions.getOrDefault(uuid, 0L) == latestVersion) {
+                    dirty.remove(uuid);
+                }
             } catch (SQLException e) {
                 logger.log(Level.WARNING, "Failed to save stats for " + uuid, e);
             }
@@ -136,9 +184,12 @@ public final class SqliteStatsStore implements StatsStore {
 
     @Override
     public CompletableFuture<List<PlayerStats>> topByElo(int limit) {
+        if (closed) {
+            return CompletableFuture.completedFuture(List.of());
+        }
         int safeLimit = Math.max(1, Math.min(limit, 50));
         return CompletableFuture.supplyAsync(() -> {
-            List<PlayerStats> results = new ArrayList<>();
+            List<PlayerStats> results = new ArrayList<>(safeLimit);
             try (Connection conn = dataSource.getConnection();
                  PreparedStatement ps = conn.prepareStatement(
                      "SELECT * FROM player_stats ORDER BY elo DESC, wins DESC LIMIT ?")) {
@@ -157,44 +208,91 @@ public final class SqliteStatsStore implements StatsStore {
 
     @Override
     public void evict(UUID uuid) {
-        flush(uuid).whenComplete((ignored, err) -> cache.remove(uuid));
+        if (closed) {
+            cache.remove(uuid);
+            versions.remove(uuid);
+            dirty.remove(uuid);
+            return;
+        }
+        long expectedVersion = versions.getOrDefault(uuid, 0L);
+        PlayerStats snapshot = cache.get(uuid);
+        boolean wasDirty = dirty.contains(uuid);
+        ioExecutor.execute(() -> {
+            if (wasDirty && snapshot != null) {
+                try (Connection conn = dataSource.getConnection()) {
+                    writeRow(conn, snapshot);
+                } catch (SQLException e) {
+                    logger.log(Level.WARNING, "Failed to flush stats during evict for " + uuid, e);
+                }
+            }
+            // Only remove if no newer load() or update() occurred while this eviction waited in queue
+            cache.computeIfPresent(uuid, (id, current) -> {
+                if (versions.getOrDefault(id, 0L) == expectedVersion) {
+                    versions.remove(id);
+                    dirty.remove(id);
+                    return null;
+                }
+                return current;
+            });
+        });
     }
 
     @Override
     public void close() {
-        if (dataSource != null && !dataSource.isClosed()) {
-            try (Connection conn = dataSource.getConnection()) {
-                for (PlayerStats stats : cache.values()) {
-                    writeRow(conn, stats);
-                }
-            } catch (SQLException e) {
-                logger.log(Level.WARNING, "Failed to flush stats during shutdown", e);
-            }
-        }
+        closed = true;
         ioExecutor.shutdown();
         try {
             ioExecutor.awaitTermination(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        if (dataSource != null) {
+        if (dataSource != null && !dataSource.isClosed()) {
+            if (!dirty.isEmpty()) {
+                try (Connection conn = dataSource.getConnection()) {
+                    conn.setAutoCommit(false);
+                    try (PreparedStatement ps = conn.prepareStatement(UPSERT_SQL)) {
+                        for (UUID id : dirty) {
+                            PlayerStats s = cache.get(id);
+                            if (s != null) {
+                                bindRow(ps, s);
+                                ps.addBatch();
+                            }
+                        }
+                        ps.executeBatch();
+                        conn.commit();
+                    } catch (SQLException e) {
+                        conn.rollback();
+                        throw e;
+                    } finally {
+                        conn.setAutoCommit(true);
+                    }
+                } catch (SQLException e) {
+                    logger.log(Level.WARNING, "Failed to flush stats during shutdown", e);
+                }
+            }
             dataSource.close();
         }
         cache.clear();
+        versions.clear();
+        dirty.clear();
     }
 
     private void writeRow(Connection conn, PlayerStats s) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(UPSERT_SQL)) {
-            ps.setString(1, s.uuid().toString());
-            ps.setString(2, s.lastKnownName());
-            ps.setInt(3, s.elo());
-            ps.setInt(4, s.wins());
-            ps.setInt(5, s.kills());
-            ps.setInt(6, s.deaths());
-            ps.setInt(7, s.gamesPlayed());
-            ps.setInt(8, s.winStreak());
+            bindRow(ps, s);
             ps.executeUpdate();
         }
+    }
+
+    private static void bindRow(PreparedStatement ps, PlayerStats s) throws SQLException {
+        ps.setString(1, s.uuid().toString());
+        ps.setString(2, s.lastKnownName());
+        ps.setInt(3, s.elo());
+        ps.setInt(4, s.wins());
+        ps.setInt(5, s.kills());
+        ps.setInt(6, s.deaths());
+        ps.setInt(7, s.gamesPlayed());
+        ps.setInt(8, s.winStreak());
     }
 
     private PlayerStats readRow(ResultSet rs) throws SQLException {

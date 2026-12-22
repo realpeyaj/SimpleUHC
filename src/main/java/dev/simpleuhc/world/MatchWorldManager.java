@@ -2,7 +2,6 @@ package dev.simpleuhc.world;
 
 import dev.simpleuhc.config.PluginConfig;
 import io.canvasmc.canvas.WorldUnloadResult;
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRules;
@@ -22,13 +21,13 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.Comparator;
-import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,7 +52,6 @@ public final class MatchWorldManager {
 
     private final JavaPlugin plugin;
     private final AtomicInteger worldSequence = new AtomicInteger(1);
-    private final Random random = new Random();
     private final Object standbyLock = new Object();
     private GenerationHandle standbyHandle;
     private volatile Location customLobbySpawn;
@@ -148,11 +146,16 @@ public final class MatchWorldManager {
     public void cleanupOrphanedWorlds(PluginConfig config) {
         String prefix = config.worlds().matchWorldPrefix();
         Path container = Bukkit.getWorldContainer().toPath();
+        // Snapshot loaded world names on caller thread so async task never calls Bukkit.getWorld
+        Set<String> loadedNames = new HashSet<>();
+        for (World w : Bukkit.getWorlds()) {
+            loadedNames.add(w.getName());
+        }
         Bukkit.getAsyncScheduler().runNow(plugin, task -> {
             try (Stream<Path> entries = Files.list(container)) {
                 entries.filter(Files::isDirectory)
                     .filter(p -> p.getFileName().toString().startsWith(prefix))
-                    .filter(p -> Bukkit.getWorld(p.getFileName().toString()) == null)
+                    .filter(p -> !loadedNames.contains(p.getFileName().toString()))
                     .forEach(this::deleteDirectoryQuietly);
             } catch (IOException e) {
                 plugin.getLogger().log(Level.WARNING, "Failed to scan for orphaned match worlds", e);
@@ -349,7 +352,7 @@ public final class MatchWorldManager {
                 return;
             }
             String baseName = nextWorldName(config.worlds().matchWorldPrefix());
-            long seed = random.nextLong();
+            long seed = ThreadLocalRandom.current().nextLong();
 
             World overworld = Bukkit.createWorld(
                 WorldCreator.name(baseName)
@@ -487,19 +490,23 @@ public final class MatchWorldManager {
         IntConsumer onProgressPercent
     ) {
         int chunkRadius = Math.max(2, config.worlds().pregenRadiusBlocks() >> 4);
-        Deque<long[]> queue = new ArrayDeque<>();
-        for (int cx = -chunkRadius; cx <= chunkRadius; cx++) {
-            for (int cz = -chunkRadius; cz <= chunkRadius; cz++) {
-                queue.add(new long[]{cx, cz});
-            }
-        }
-
-        int total = queue.size();
+        int side = (chunkRadius * 2) + 1;
+        int total = side * side;
         if (total == 0) {
             return CompletableFuture.completedFuture(null);
         }
+        // Flat primitive array avoids allocating thousands of tiny long[] objects
+        int[] coords = new int[total * 2];
+        int writeIdx = 0;
+        for (int cx = -chunkRadius; cx <= chunkRadius; cx++) {
+            for (int cz = -chunkRadius; cz <= chunkRadius; cz++) {
+                coords[writeIdx++] = cx;
+                coords[writeIdx++] = cz;
+            }
+        }
 
         CompletableFuture<Void> done = new CompletableFuture<>();
+        AtomicInteger cursor = new AtomicInteger(0);
         AtomicInteger completed = new AtomicInteger(0);
         AtomicInteger inFlight = new AtomicInteger(0);
         AtomicInteger lastReportedBucket = new AtomicInteger(-1);
@@ -518,15 +525,18 @@ public final class MatchWorldManager {
                 done.completeExceptionally(new IllegalStateException("World unloaded during pre-generation: " + worldName));
                 return;
             }
-            if (queue.isEmpty()) {
+            if (cursor.get() >= total) {
                 task.cancel();
                 return;
             }
             // Strict backpressure: never queue more chunks than maxInFlight at once
-            while (inFlight.get() < maxInFlight && !queue.isEmpty()) {
-                long[] coords = queue.poll();
-                int cx = (int) coords[0];
-                int cz = (int) coords[1];
+            while (inFlight.get() < maxInFlight) {
+                int idx = cursor.getAndIncrement();
+                if (idx >= total) {
+                    break;
+                }
+                int cx = coords[idx * 2];
+                int cz = coords[(idx * 2) + 1];
                 inFlight.incrementAndGet();
                 world.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
                     inFlight.decrementAndGet();
@@ -537,8 +547,14 @@ public final class MatchWorldManager {
                     int pct = Math.min(100, (int) ((now * 100L) / total));
                     handle.progressPercent.set(pct);
                     int bucket = pct / 25;
-                    if (onProgressPercent != null && bucket > lastReportedBucket.getAndSet(bucket)) {
-                        onProgressPercent.accept(pct);
+                    if (onProgressPercent != null) {
+                        int prev;
+                        while (bucket > (prev = lastReportedBucket.get())) {
+                            if (lastReportedBucket.compareAndSet(prev, bucket)) {
+                                onProgressPercent.accept(pct);
+                                break;
+                            }
+                        }
                     }
                     if (now >= total && !done.isDone()) {
                         done.complete(null);

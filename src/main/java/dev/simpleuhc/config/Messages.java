@@ -10,12 +10,14 @@ import java.io.File;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class Messages {
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
 
     private final JavaPlugin plugin;
+    private final Map<String, Component> staticPrefixedCache = new ConcurrentHashMap<>();
     private YamlConfiguration config;
     private String prefix;
 
@@ -49,6 +51,7 @@ public final class Messages {
         }
         String loadedPrefix = config.getString("prefix");
         prefix = loadedPrefix != null ? loadedPrefix : "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> ";
+        staticPrefixedCache.clear();
     }
 
     public String raw(String path) {
@@ -69,11 +72,14 @@ public final class Messages {
     }
 
     public Component prefixed(String path, Map<String, String> placeholders) {
+        if (placeholders.isEmpty()) {
+            return prefixed(path);
+        }
         return parse(prefix + raw(path), placeholders);
     }
 
     public Component prefixed(String path) {
-        return parse(prefix + raw(path));
+        return staticPrefixedCache.computeIfAbsent(path, key -> parse(prefix + raw(key)));
     }
 
     public void send(CommandSender target, String path) {

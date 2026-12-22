@@ -62,6 +62,7 @@ public final class TeamManager {
         NamedTextColor.GRAY
     );
 
+    private final Object teamLock = new Object();
     private final Map<String, UhcTeam> teamsByKey = new ConcurrentHashMap<>();
     private final Map<UUID, UhcTeam> playerTeams = new ConcurrentHashMap<>();
     private final Map<UUID, Set<String>> pendingInvites = new ConcurrentHashMap<>();
@@ -82,65 +83,77 @@ public final class TeamManager {
     }
 
     public Optional<UhcTeam> createTeam(UUID leader, String rawName) {
-        if (playerTeams.containsKey(leader)) {
-            return Optional.empty();
-        }
         String clean = rawName.trim();
         if (clean.isEmpty() || clean.length() > 16) {
             return Optional.empty();
         }
         String key = clean.toLowerCase();
-        if (teamsByKey.containsKey(key)) {
-            return Optional.empty();
+        synchronized (teamLock) {
+            if (playerTeams.containsKey(leader) || teamsByKey.containsKey(key)) {
+                return Optional.empty();
+            }
+            UhcTeam team = new UhcTeam(clean, leader);
+            teamsByKey.put(key, team);
+            playerTeams.put(leader, team);
+            return Optional.of(team);
         }
-        UhcTeam team = new UhcTeam(clean, leader);
-        teamsByKey.put(key, team);
-        playerTeams.put(leader, team);
-        return Optional.of(team);
     }
 
     public boolean invite(UUID target, UhcTeam team) {
-        if (playerTeams.containsKey(target)) {
-            return false;
+        synchronized (teamLock) {
+            if (playerTeams.containsKey(target)) {
+                return false;
+            }
+            pendingInvites.computeIfAbsent(target, k -> ConcurrentHashMap.newKeySet())
+                .add(team.name().toLowerCase());
+            return true;
         }
-        pendingInvites.computeIfAbsent(target, k -> ConcurrentHashMap.newKeySet())
-            .add(team.name().toLowerCase());
-        return true;
     }
 
     public Optional<UhcTeam> acceptInvite(UUID playerId, String teamName, int maxTeamSize) {
-        if (playerTeams.containsKey(playerId)) {
-            return Optional.empty();
-        }
         String key = teamName.trim().toLowerCase();
-        Set<String> invites = pendingInvites.get(playerId);
-        if (invites == null || !invites.contains(key)) {
-            return Optional.empty();
-        }
-        UhcTeam team = teamsByKey.get(key);
-        if (team == null || team.size() >= maxTeamSize) {
+        synchronized (teamLock) {
+            if (playerTeams.containsKey(playerId)) {
+                return Optional.empty();
+            }
+            Set<String> invites = pendingInvites.get(playerId);
+            if (invites == null || !invites.contains(key)) {
+                return Optional.empty();
+            }
+            UhcTeam team = teamsByKey.get(key);
+            if (team == null || team.size() >= maxTeamSize) {
+                invites.remove(key);
+                return Optional.empty();
+            }
             invites.remove(key);
-            return Optional.empty();
+            if (invites.isEmpty()) {
+                pendingInvites.remove(playerId);
+            }
+            team.members.add(playerId);
+            playerTeams.put(playerId, team);
+            return Optional.of(team);
         }
-        invites.remove(key);
-        team.members.add(playerId);
-        playerTeams.put(playerId, team);
-        return Optional.of(team);
     }
 
     public Optional<UhcTeam> leave(UUID playerId) {
-        UhcTeam team = playerTeams.remove(playerId);
-        teamChatToggled.remove(playerId);
-        if (team == null) {
-            return Optional.empty();
+        synchronized (teamLock) {
+            UhcTeam team = playerTeams.remove(playerId);
+            teamChatToggled.remove(playerId);
+            if (team == null) {
+                return Optional.empty();
+            }
+            team.members.remove(playerId);
+            if (team.members.isEmpty()) {
+                teamsByKey.remove(team.name().toLowerCase());
+            } else if (team.leader.equals(playerId)) {
+                team.leader = team.members.iterator().next();
+            }
+            return Optional.of(team);
         }
-        team.members.remove(playerId);
-        if (team.members.isEmpty()) {
-            teamsByKey.remove(team.name().toLowerCase());
-        } else if (team.leader.equals(playerId)) {
-            team.leader = team.members.iterator().next();
-        }
-        return Optional.of(team);
+    }
+
+    public void handleQuit(UUID playerId) {
+        pendingInvites.remove(playerId);
     }
 
     public boolean toggleTeamChat(UUID playerId) {
@@ -241,10 +254,12 @@ public final class TeamManager {
     }
 
     public void clearAll() {
-        teamsByKey.clear();
-        playerTeams.clear();
-        pendingInvites.clear();
-        teamChatToggled.clear();
-        clearMatchBadges();
+        synchronized (teamLock) {
+            teamsByKey.clear();
+            playerTeams.clear();
+            pendingInvites.clear();
+            teamChatToggled.clear();
+            clearMatchBadges();
+        }
     }
 }

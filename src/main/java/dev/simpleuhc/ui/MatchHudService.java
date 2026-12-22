@@ -13,7 +13,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -34,6 +33,8 @@ public final class MatchHudService {
         String lastListName;
         String lastActionBarRaw;
         Component lastActionBarComponent;
+        int lastVisSignature = Integer.MIN_VALUE;
+        int visResyncCounter = 0;
     }
 
     private final SimpleUHC plugin;
@@ -184,7 +185,15 @@ public final class MatchHudService {
         }
 
         if (tabCfg.arenaOnly()) {
-            syncArenaVisibility(player);
+            int sig = Bukkit.getOnlinePlayers().size() * 997
+                + matchEngine.alive().size() * 31
+                + staffManager.vanishedCount() * 7
+                + (matchEngine.isParticipantOrSpectator(id) ? 1 : 0);
+            if (sig != cache.lastVisSignature || ++cache.visResyncCounter >= 5) {
+                cache.lastVisSignature = sig;
+                cache.visResyncCounter = 0;
+                syncArenaVisibility(player);
+            }
         }
     }
 
@@ -275,13 +284,12 @@ public final class MatchHudService {
             int borderEdge = Math.max(0, (int) Math.floor(radius - Math.max(Math.abs(dx), Math.abs(dz))));
             String edgeColor = borderEdge <= abCfg.dangerEdgeDistance() ? "red" : "white";
 
-            Map<String, String> vars = new HashMap<>(6);
-            vars.put("arrow", arrow);
-            vars.put("center_dist", String.valueOf(centerDist));
-            vars.put("border_edge", String.valueOf(borderEdge));
-            vars.put("edge_color", edgeColor);
-
-            sendActionBar(player, cache, substitute(abCfg.matchFormat(), vars));
+            String rendered = abCfg.matchFormat()
+                .replace("{arrow}", arrow)
+                .replace("{center_dist}", String.valueOf(centerDist))
+                .replace("{border_edge}", String.valueOf(borderEdge))
+                .replace("{edge_color}", edgeColor);
+            sendActionBar(player, cache, rendered);
             return;
         }
 

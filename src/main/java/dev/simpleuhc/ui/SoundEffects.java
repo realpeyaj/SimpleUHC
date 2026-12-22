@@ -95,6 +95,9 @@ public final class SoundEffects {
     }
 
     private void scheduleNotes(Player player, List<PluginConfig.SoundNote> notes, float pitchScale) {
+        if (!plugin.isEnabled()) {
+            return;
+        }
         for (PluginConfig.SoundNote note : notes) {
             Sound sound = resolveSound(note.soundKey());
             if (sound == null) {

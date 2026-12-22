@@ -90,4 +90,47 @@ final class MatchSystemsTest {
         assertEquals(0L, logger.markDisconnected(a, "Steve", 30, t0 + 40_000L));
         assertFalse(logger.isDisconnected(a));
     }
+
+    @Test
+    void teamMutationsStayConsistentUnderConcurrency() throws Exception {
+        TeamManager teams = new TeamManager();
+        UUID leader = UUID.randomUUID();
+        UUID rival = UUID.randomUUID();
+        UUID joiner1 = UUID.randomUUID();
+        UUID joiner2 = UUID.randomUUID();
+
+        var latch = new java.util.concurrent.CountDownLatch(1);
+        var exec = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var f1 = exec.submit(() -> {
+                latch.await();
+                return teams.createTeam(leader, "Alpha").isPresent();
+            });
+            var f2 = exec.submit(() -> {
+                latch.await();
+                return teams.createTeam(rival, "alpha").isPresent();
+            });
+            latch.countDown();
+            assertEquals(1, (f1.get() ? 1 : 0) + (f2.get() ? 1 : 0));
+
+            var team = teams.teamOf(leader).or(() -> teams.teamOf(rival)).orElseThrow();
+            assertTrue(teams.invite(joiner1, team));
+            assertTrue(teams.invite(joiner2, team));
+
+            var acceptLatch = new java.util.concurrent.CountDownLatch(1);
+            var a1 = exec.submit(() -> {
+                acceptLatch.await();
+                return teams.acceptInvite(joiner1, "Alpha", 2).isPresent();
+            });
+            var a2 = exec.submit(() -> {
+                acceptLatch.await();
+                return teams.acceptInvite(joiner2, "Alpha", 2).isPresent();
+            });
+            acceptLatch.countDown();
+            assertEquals(1, (a1.get() ? 1 : 0) + (a2.get() ? 1 : 0));
+            assertEquals(2, team.size());
+        } finally {
+            exec.shutdownNow();
+        }
+    }
 }
