@@ -226,8 +226,10 @@ public final class MatchWorldManager {
             return;
         }
         worlds.overworld().setGameRule(GameRules.SPAWN_MOBS, true);
+        worlds.overworld().setGameRule(GameRules.LOCATOR_BAR, false);
         if (worlds.nether() != null) {
             worlds.nether().setGameRule(GameRules.SPAWN_MOBS, true);
+            worlds.nether().setGameRule(GameRules.LOCATOR_BAR, false);
         }
     }
 

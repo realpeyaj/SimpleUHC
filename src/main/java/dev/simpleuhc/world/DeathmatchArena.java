@@ -2,6 +2,7 @@ package dev.simpleuhc.world;
 
 import dev.simpleuhc.config.PluginConfig;
 import org.bukkit.Bukkit;
+import org.bukkit.GameRules;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -105,6 +106,10 @@ public final class DeathmatchArena {
         cfg.set("deathmatch.center.yaw", location.getYaw());
         cfg.set("deathmatch.center.pitch", location.getPitch());
         plugin.saveConfig();
+        World w = location.getWorld();
+        if (w != null && plugin.isEnabled()) {
+            Bukkit.getGlobalRegionScheduler().run(plugin, t -> w.setGameRule(GameRules.LOCATOR_BAR, false));
+        }
     }
 
     public void invalidateCache() {
@@ -253,6 +258,14 @@ public final class DeathmatchArena {
         if (world == null) {
             return;
         }
+        // Enforce UHC gamerules on the custom Deathmatch world (disables XP-bar player locator, natural regen, random mobs)
+        world.setGameRule(GameRules.LOCATOR_BAR, false);
+        world.setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, config.rules().naturalRegeneration());
+        world.setGameRule(GameRules.IMMEDIATE_RESPAWN, true);
+        world.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
+        world.setGameRule(GameRules.SPAWN_MOBS, false);
+        world.setGameRule(GameRules.SPECTATORS_GENERATE_CHUNKS, false);
+
         WorldBorder border = world.getWorldBorder();
         border.reset();
         border.setCenter(center.getX(), center.getZ());
