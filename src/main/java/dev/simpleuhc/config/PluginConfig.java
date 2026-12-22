@@ -545,7 +545,7 @@ public record PluginConfig(
             cfg.getBoolean("web-dashboard.enabled", false),
             cfg.getString("web-dashboard.bind-address", "0.0.0.0"),
             Math.max(1024, Math.min(65535, cfg.getInt("web-dashboard.port", 8080))),
-            cfg.getString("web-dashboard.title", "Competitive Leaderboards")
+            cfg.getString("web-dashboard.title", "UHC Statistics")
         );
         return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, discord, storage, webDashboard);
     }
