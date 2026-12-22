@@ -144,13 +144,19 @@ public final class MatchListener implements Listener {
         }
         event.deathMessage(null);
 
-        if (plugin.pluginConfig().rules().goldenHead().enabled()) {
-            ItemStack skull = new ItemStack(Material.PLAYER_HEAD);
-            if (skull.getItemMeta() instanceof SkullMeta meta) {
-                meta.setOwningPlayer(victim);
-                skull.setItemMeta(meta);
+        PluginConfig.GoldenHead headCfg = plugin.pluginConfig().rules().goldenHead();
+        if (headCfg.enabled()) {
+            ItemStack headDrop;
+            if (headCfg.dropDirectly()) {
+                headDrop = goldenHeadRecipe.createGoldenHead(headCfg, plugin.messages());
+            } else {
+                headDrop = new ItemStack(Material.PLAYER_HEAD);
+                if (headDrop.getItemMeta() instanceof SkullMeta meta) {
+                    meta.setOwningPlayer(victim);
+                    headDrop.setItemMeta(meta);
+                }
             }
-            event.getDrops().add(skull);
+            event.getDrops().add(headDrop);
         }
 
         if (plugin.pluginConfig().lobby().deathLightning()) {
@@ -160,25 +166,51 @@ public final class MatchListener implements Listener {
         matchEngine.handleDeath(victim, victim.getKiller());
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
+        PluginConfig cfg = plugin.pluginConfig();
         Location deathLoc = matchEngine.consumeDeathLocation(id);
+        boolean returnToLobby = matchEngine.consumePendingLobbyReturn(id);
 
-        if (matchEngine.isSpectator(id)) {
-            Location safeSpectate = resolveValidSpectatorRespawn(deathLoc);
+        if (!returnToLobby && matchEngine.isSpectator(id)) {
+            Location safeSpectate = resolveValidSpectatorRespawn(deathLoc, cfg);
             if (safeSpectate != null) {
                 event.setRespawnLocation(safeSpectate);
-                player.getScheduler().runDelayed(plugin, t -> player.setGameMode(GameMode.SPECTATOR), null, 1L);
+                // Verify 2 ticks later in case another plugin (e.g. Essentials/Worlds) hijacked respawn to vanilla world
+                player.getScheduler().runDelayed(plugin, t -> {
+                    if (matchEngine.isSpectator(id)) {
+                        if (!player.getWorld().getUID().equals(safeSpectate.getWorld().getUID())) {
+                            player.teleportAsync(safeSpectate);
+                        }
+                        player.setGameMode(GameMode.SPECTATOR);
+                    } else {
+                        matchEngine.sendToLobby(player);
+                    }
+                }, null, 2L);
                 return;
             }
         }
 
-        if (deathLoc != null || matchEngine.isMatchWorld(player.getWorld())) {
-            Location lobby = worldManager.getLobbySpawn(plugin.pluginConfig());
+        boolean shouldSendLobby = returnToLobby
+            || deathLoc != null
+            || matchEngine.isMatchWorld(player.getWorld())
+            || deathmatchArena.isArenaWorld(player.getWorld(), cfg)
+            || worldManager.isLobbyWorld(player.getWorld(), cfg);
+        if (shouldSendLobby) {
+            Location lobby = worldManager.getLobbySpawn(cfg);
             if (lobby != null) {
                 event.setRespawnLocation(lobby);
+                player.getScheduler().runDelayed(plugin, t -> {
+                    if (!matchEngine.isParticipantOrSpectator(id)) {
+                        if (!worldManager.isLobbyWorld(player.getWorld(), cfg)) {
+                            matchEngine.sendToLobby(player);
+                        } else if (cfg.lobby().resetPlayerOnJoin()) {
+                            matchEngine.resetPlayerForLobby(player);
+                        }
+                    }
+                }, null, 2L);
             }
         }
     }
@@ -213,10 +245,23 @@ public final class MatchListener implements Listener {
     public void onWorldChange(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
+        PluginConfig cfg = plugin.pluginConfig();
         if (matchEngine.isParticipantOrSpectator(id) && !matchEngine.isMatchWorld(player.getWorld())) {
-            matchEngine.handlePlayerLeftMatchWorld(id);
-            if (plugin.pluginConfig().lobby().resetPlayerOnJoin()) {
-                matchEngine.resetPlayerForLobby(player);
+            boolean movedToLobby = worldManager.isLobbyWorld(player.getWorld(), cfg);
+            boolean adminManualTp = player.isOp() || player.hasPermission("simpleuhc.admin");
+            if (movedToLobby || adminManualTp) {
+                matchEngine.handlePlayerLeftMatchWorld(id);
+                if (movedToLobby && cfg.lobby().resetPlayerOnJoin()) {
+                    matchEngine.resetPlayerForLobby(player);
+                }
+            } else {
+                // Unexpected redirect (e.g. another plugin's respawn to vanilla world): pull back to lobby if match ended
+                player.getScheduler().runDelayed(plugin, t -> {
+                    if (!matchEngine.isMatchWorld(player.getWorld()) && !worldManager.isLobbyWorld(player.getWorld(), cfg)) {
+                        matchEngine.handlePlayerLeftMatchWorld(id);
+                        matchEngine.sendToLobby(player);
+                    }
+                }, null, 4L);
             }
         }
     }
@@ -713,20 +758,34 @@ public final class MatchListener implements Listener {
         return false;
     }
 
-    private Location resolveValidSpectatorRespawn(Location deathLoc) {
+    private Location resolveValidSpectatorRespawn(Location deathLoc, PluginConfig cfg) {
+        if (matchEngine.isCustomDeathmatchActive()) {
+            Location center = deathmatchArena.getArenaCenter(cfg);
+            if (deathLoc != null && deathLoc.getWorld() != null
+                && Bukkit.getWorld(deathLoc.getWorld().getUID()) != null
+                && deathmatchArena.isArenaWorld(deathLoc.getWorld(), cfg)) {
+                double safeY = center != null
+                    ? Math.max(deathLoc.getY(), center.getY() + 2.0)
+                    : Math.max(deathLoc.getY(), deathLoc.getWorld().getMinHeight() + 10.0);
+                return new Location(deathLoc.getWorld(), deathLoc.getX(), safeY, deathLoc.getZ(), deathLoc.getYaw(), deathLoc.getPitch());
+            }
+            return center != null ? center.clone().add(0.0, 10.0, 0.0) : null;
+        }
+
         var worlds = matchEngine.matchWorlds();
         if (worlds == null) {
             return null;
         }
         if (deathLoc != null && deathLoc.getWorld() != null) {
-            World w = Bukkit.getWorld(deathLoc.getWorld().getName());
+            World w = Bukkit.getWorld(deathLoc.getWorld().getUID());
             boolean closedNether = worlds.nether() != null
                 && w != null
                 && w.getUID().equals(worlds.nether().getUID())
                 && matchEngine.phase() == MatchPhase.MEETUP
-                && plugin.pluginConfig().worlds().evacuateNetherBeforeMeetup();
+                && cfg.worlds().evacuateNetherBeforeMeetup();
             if (w != null && !closedNether) {
-                return deathLoc;
+                double safeY = Math.max(deathLoc.getY(), w.getMinHeight() + 10.0);
+                return new Location(w, deathLoc.getX(), safeY, deathLoc.getZ(), deathLoc.getYaw(), deathLoc.getPitch());
             }
         }
         World overworld = worlds.overworld();

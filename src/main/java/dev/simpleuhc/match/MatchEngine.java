@@ -62,6 +62,7 @@ public final class MatchEngine {
     private final Set<UUID> queue = ConcurrentHashMap.newKeySet();
     private final Set<UUID> alive = ConcurrentHashMap.newKeySet();
     private final Set<UUID> spectators = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> pendingLobbyReturn = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> displayedHealth = new ConcurrentHashMap<>();
     private final Map<UUID, String> participantNames = new ConcurrentHashMap<>();
@@ -1136,6 +1137,10 @@ public final class MatchEngine {
         return deathLocations.remove(uuid);
     }
 
+    public boolean consumePendingLobbyReturn(UUID uuid) {
+        return pendingLobbyReturn.remove(uuid);
+    }
+
     public void handleDeath(Player victim, Player directKiller) {
         UUID victimId = victim.getUniqueId();
         if (!alive.remove(victimId)) {
@@ -1185,7 +1190,10 @@ public final class MatchEngine {
         if (cfg.rules().allowSpectators()) {
             makeSpectator(victim);
         } else {
-            sendToLobby(victim);
+            pendingLobbyReturn.add(victimId);
+            if (!victim.isDead()) {
+                sendToLobby(victim);
+            }
         }
         checkWinCondition();
     }
@@ -1238,12 +1246,17 @@ public final class MatchEngine {
                 }
             }
             if (cfg.rules().goldenHead().enabled()) {
-                ItemStack skull = new ItemStack(Material.PLAYER_HEAD);
-                if (skull.getItemMeta() instanceof SkullMeta meta) {
-                    meta.setOwningPlayer(player);
-                    skull.setItemMeta(meta);
+                ItemStack headDrop;
+                if (cfg.rules().goldenHead().dropDirectly()) {
+                    headDrop = plugin.goldenHeadRecipe().createGoldenHead(cfg.rules().goldenHead(), plugin.messages());
+                } else {
+                    headDrop = new ItemStack(Material.PLAYER_HEAD);
+                    if (headDrop.getItemMeta() instanceof SkullMeta meta) {
+                        meta.setOwningPlayer(player);
+                        headDrop.setItemMeta(meta);
+                    }
                 }
-                world.dropItemNaturally(dropLoc, skull);
+                world.dropItemNaturally(dropLoc, headDrop);
             }
             if (cfg.lobby().deathLightning()) {
                 world.strikeLightningEffect(dropLoc);
@@ -1460,6 +1473,7 @@ public final class MatchEngine {
         preparationToken.incrementAndGet();
         boolean restoreCustomArena = this.deathmatchUsedCustomArena;
         MatchWorldManager.MatchWorlds oldWorlds = this.matchWorlds;
+        Set<UUID> matchPlayers = matchAudience();
         this.matchWorlds = null;
         clearMatchState();
         if (oldWorlds == null) {
@@ -1467,17 +1481,25 @@ public final class MatchEngine {
         }
 
         List<CompletableFuture<Boolean>> teleports = new ArrayList<>();
-        if (oldWorlds != null || restoreCustomArena) {
+        if (oldWorlds != null || restoreCustomArena || !matchPlayers.isEmpty()) {
             PluginConfig cfgSnapshot = plugin.pluginConfig();
             for (Player player : Bukkit.getOnlinePlayers()) {
                 CompletableFuture<Boolean> moveFuture = new CompletableFuture<>();
                 teleports.add(moveFuture);
+                UUID pid = player.getUniqueId();
+                boolean wasInMatch = matchPlayers.contains(pid);
                 var scheduled = player.getScheduler().run(plugin, task -> {
                     World w = player.getWorld();
-                    boolean inOld = (oldWorlds != null && isWorldOf(w, oldWorlds))
+                    boolean inOld = wasInMatch
+                        || (oldWorlds != null && isWorldOf(w, oldWorlds))
                         || (restoreCustomArena && deathmatchArena.isArenaWorld(w, cfgSnapshot));
                     if (inOld) {
-                        sendToLobby(player).whenComplete((ok, err) -> moveFuture.complete(Boolean.TRUE.equals(ok)));
+                        if (player.isDead()) {
+                            pendingLobbyReturn.add(pid);
+                            moveFuture.complete(true);
+                        } else {
+                            sendToLobby(player).whenComplete((ok, err) -> moveFuture.complete(Boolean.TRUE.equals(ok)));
+                        }
                     } else {
                         moveFuture.complete(true);
                     }

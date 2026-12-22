@@ -181,6 +181,10 @@ public final class SimpleUHC extends JavaPlugin {
         return soundEffects;
     }
 
+    public GoldenHeadRecipe goldenHeadRecipe() {
+        return goldenHeadRecipe;
+    }
+
     private void mergeMissingConfigDefaults() {
         var cfg = getConfig();
         var defaults = cfg.getDefaults();
