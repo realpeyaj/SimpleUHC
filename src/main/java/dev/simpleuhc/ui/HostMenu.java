@@ -44,7 +44,7 @@ public final class HostMenu {
     private static final int SLOT_START_OR_SKIP = 22;
     private static final int SLOT_STOP = 24;
 
-    private static final int[] WORLD_RADII = {350, 500, 750, 1000};
+    private static final int[] WORLD_RADII = {350, 500, 650, 800};
     private static final int[] DM_RADII = {60, 80, 100, 120};
     private static final int[] TEAM_SIZES = {1, 2, 3, 4};
 
@@ -124,6 +124,9 @@ public final class HostMenu {
             }
             case SLOT_OREBOOST -> {
                 scenarioManager.toggle(Scenario.ORE_BOOST);
+                if (inLobby) {
+                    plugin.worldManager().invalidateAndRewarmStandby(cfg);
+                }
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_CRATES -> {
@@ -189,7 +192,7 @@ public final class HostMenu {
             "<green><bold>World Size:</bold></green> <white>±" + worldR + "</white>",
             List.of(
                 "<gray>Pre-gen radius:</gray> <white>±" + cfg.worlds().pregenRadiusBlocks() + "</white>",
-                "<gray>Click to cycle 350 / 500 / 750 / 1000</gray>"
+                "<gray>Click to cycle 350 / 500 / 650 / 800</gray>"
             )
         ));
 

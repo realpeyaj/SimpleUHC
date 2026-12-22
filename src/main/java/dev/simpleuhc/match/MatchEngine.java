@@ -1336,6 +1336,7 @@ public final class MatchEngine {
         displayedHealth.remove(victimId);
         playerCoords.remove(victimId);
         deathLocations.put(victimId, victim.getLocation().clone());
+        notifyTeammatesDeathCoords(victimId, victim.getName(), victim.getLocation());
         combatLogger.markReconnected(victimId);
         CombatTag tag = combatTags.remove(victimId);
         PluginConfig cfg = plugin.pluginConfig();
@@ -1444,6 +1445,7 @@ public final class MatchEngine {
         // PlayerQuitEvent runs on the player's owning region thread: drop loot + clear inventory before save
         if (isMatchWorld(player.getWorld())) {
             Location dropLoc = player.getLocation();
+            notifyTeammatesDeathCoords(id, player.getName(), dropLoc);
             World world = dropLoc.getWorld();
             for (ItemStack item : player.getInventory().getContents()) {
                 if (item != null && !item.getType().isAir()) {
@@ -1667,6 +1669,29 @@ public final class MatchEngine {
         checkWinCondition();
     }
 
+    private void notifyTeammatesDeathCoords(UUID victimId, String victimName, Location loc) {
+        if (loc == null || plugin.pluginConfig().queue().teamSize() <= 1) {
+            return;
+        }
+        teamManager.teamOf(victimId).ifPresent(team -> {
+            Map<String, String> vars = Map.of(
+                "victim", victimName,
+                "x", String.valueOf(loc.getBlockX()),
+                "y", String.valueOf(loc.getBlockY()),
+                "z", String.valueOf(loc.getBlockZ())
+            );
+            for (UUID memberId : team.members()) {
+                if (memberId.equals(victimId) || !alive.contains(memberId)) {
+                    continue;
+                }
+                Player mate = Bukkit.getPlayer(memberId);
+                if (mate != null && mate.isOnline()) {
+                    plugin.messages().send(mate, "match.teammate-death-coords", vars);
+                }
+            }
+        });
+    }
+
     private void announceTeamEliminationIfWiped(UUID eliminatedPlayerId) {
         if (plugin.pluginConfig().queue().teamSize() <= 1) {
             return;
@@ -1773,9 +1798,7 @@ public final class MatchEngine {
                 boolean survived = alive.contains(memberId);
                 teamKills += k;
                 members.add(new DiscordWebhook.WinnerMember(memberName, k, survived));
-                if (survived) {
-                    awardWin(memberId, memberName, cfg);
-                }
+                awardWin(memberId, memberName, cfg);
             }
             members.sort((a, b) -> {
                 int cmp = Integer.compare(b.kills(), a.kills());

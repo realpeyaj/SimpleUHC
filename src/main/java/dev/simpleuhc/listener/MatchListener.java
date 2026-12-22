@@ -29,6 +29,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.AreaEffectCloud;
+import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -382,6 +383,23 @@ public final class MatchListener implements Listener {
         }
         if (matchEngine.isMatchWorld(player.getWorld())
             && (matchEngine.isScatterProtected() || matchEngine.phase() == MatchPhase.ENDED)) {
+            event.setCancelled(true);
+            if (event.getCause() == EntityDamageEvent.DamageCause.VOID && matchEngine.isAlive(player.getUniqueId())) {
+                Location center = matchEngine.activeBorderCenter();
+                if (center != null && center.getWorld() != null) {
+                    Location safe = center.clone().add(0.0, 2.0, 0.0);
+                    player.getScheduler().run(plugin, t -> {
+                        player.setFallDistance(0.0f);
+                        player.teleportAsync(safe);
+                    }, null);
+                }
+            }
+            return;
+        }
+        if (matchEngine.isMatchWorld(player.getWorld())
+            && (matchEngine.phase() == MatchPhase.GRACE || matchEngine.isDeathmatchFrozen())
+            && event instanceof EntityDamageByEntityEvent edbe
+            && edbe.getDamager() instanceof EnderCrystal) {
             event.setCancelled(true);
         }
     }
@@ -939,7 +957,25 @@ public final class MatchListener implements Listener {
     public void onLobbyInteract(PlayerInteractEvent event) {
         Player player = event.getPlayer();
         Block clicked = event.getClickedBlock();
-        if (clicked == null || !isProtectedLobbyAction(player, clicked.getWorld(), plugin.pluginConfig())) {
+        if (clicked == null) {
+            return;
+        }
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK
+            && matchEngine.phase() == MatchPhase.GRACE
+            && matchEngine.isMatchWorld(clicked.getWorld())) {
+            Material type = clicked.getType();
+            ItemStack hand = event.getItem();
+            boolean crystalPlace = hand != null && hand.getType() == Material.END_CRYSTAL
+                && (type == Material.OBSIDIAN || type == Material.BEDROCK);
+            boolean explosiveUse = (Tag.BEDS.isTagged(type) && clicked.getWorld().getEnvironment() != World.Environment.NORMAL)
+                || (type == Material.RESPAWN_ANCHOR && clicked.getWorld().getEnvironment() != World.Environment.NETHER);
+            if ((crystalPlace || explosiveUse) && isGraceIpvpHazard(player, clicked.getLocation())) {
+                event.setCancelled(true);
+                plugin.messages().send(player, "match.pvp-blocked");
+                return;
+            }
+        }
+        if (!isProtectedLobbyAction(player, clicked.getWorld(), plugin.pluginConfig())) {
             return;
         }
         if (event.getAction() == Action.PHYSICAL) {

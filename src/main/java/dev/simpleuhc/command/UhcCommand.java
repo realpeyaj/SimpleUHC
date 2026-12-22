@@ -438,6 +438,9 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             }
             Scenario s = opt.get();
             boolean enabled = scenarioManager.toggle(s);
+            if (s == Scenario.ORE_BOOST && matchEngine.phase() == MatchPhase.LOBBY) {
+                plugin.worldManager().invalidateAndRewarmStandby(plugin.pluginConfig());
+            }
             msg.send(sender, "scenarios.toggled", Map.of(
                 "scenario", s.displayName(),
                 "state", enabled ? "<green>enabled</green>" : "<red>disabled</red>"

@@ -231,6 +231,22 @@ public final class MatchWorldManager {
         }
     }
 
+    public void invalidateAndRewarmStandby(PluginConfig config) {
+        GenerationHandle active;
+        synchronized (standbyLock) {
+            active = standbyHandle;
+            standbyHandle = null;
+        }
+        if (active != null) {
+            active.cancelled.set(true);
+            active.future.cancel(false);
+            unloadHandleWorlds(active);
+        }
+        if (config.worlds().prewarmStandby()) {
+            prewarmStandby(config);
+        }
+    }
+
     public void cancelStandbyIfDisabled(PluginConfig config) {
         if (config.worlds().prewarmStandby()) {
             return;
