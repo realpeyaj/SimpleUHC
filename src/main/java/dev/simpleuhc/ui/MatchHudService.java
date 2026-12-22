@@ -153,6 +153,9 @@ public final class MatchHudService {
         PluginConfig.Tablist tabCfg = cfg.tablist();
         if (!tabCfg.enabled() || !matchEngine.isMatchWorld(player.getWorld())) {
             restoreLobbyTab(player);
+            if (tabCfg.enabled() && tabCfg.arenaOnly()) {
+                syncLobbyVisibilityIfNeeded(player);
+            }
             return;
         }
 
@@ -235,6 +238,43 @@ public final class MatchHudService {
         return updated;
     }
 
+    private void syncLobbyVisibilityIfNeeded(Player viewer) {
+        UUID viewerId = viewer.getUniqueId();
+        HudCache cache = caches.computeIfAbsent(viewerId, k -> new HudCache());
+        int sig = visibilityEpoch.get() * 131
+            + Bukkit.getOnlinePlayers().size() * 997
+            + matchEngine.alive().size() * 31
+            + matchEngine.matchAudience().size() * 17
+            + staffManager.vanishedCount() * 7
+            + (staffManager.isInStaffMode(viewerId) ? 3 : 2);
+        if (sig == cache.lastVisSignature && ++cache.visResyncCounter < 30) {
+            return;
+        }
+        cache.lastVisSignature = sig;
+        cache.visResyncCounter = 0;
+
+        boolean viewerIsStaff = viewer.hasPermission("simpleuhc.staff");
+        boolean viewerInStaffMode = staffManager.isInStaffMode(viewerId);
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            UUID otherId = other.getUniqueId();
+            if (otherId.equals(viewerId)) {
+                continue;
+            }
+            boolean otherInMatch = matchEngine.isAlive(otherId) || matchEngine.isSpectator(otherId);
+            boolean shouldSee = (!staffManager.isVanished(otherId) || viewerIsStaff)
+                && (!otherInMatch || viewerInStaffMode);
+            if (shouldSee) {
+                if (!viewer.canSee(other)) {
+                    viewer.showPlayer(plugin, other);
+                }
+            } else {
+                if (viewer.canSee(other)) {
+                    viewer.hidePlayer(plugin, other);
+                }
+            }
+        }
+    }
+
     private void syncArenaVisibility(Player viewer) {
         UUID viewerId = viewer.getUniqueId();
         boolean viewerIsStaff = viewer.hasPermission("simpleuhc.staff");
@@ -272,17 +312,24 @@ public final class MatchHudService {
         player.playerListName(null);
 
         boolean viewerIsStaff = player.hasPermission("simpleuhc.staff");
+        boolean viewerInStaffMode = staffManager.isInStaffMode(id);
+        boolean arenaOnly = plugin.pluginConfig().tablist().arenaOnly();
         for (Player other : Bukkit.getOnlinePlayers()) {
             UUID otherId = other.getUniqueId();
             if (otherId.equals(id)) {
                 continue;
             }
-            boolean shouldSee = !staffManager.isVanished(otherId) || viewerIsStaff;
+            boolean otherInMatch = arenaOnly && (matchEngine.isAlive(otherId) || matchEngine.isSpectator(otherId));
+            boolean shouldSee = (!staffManager.isVanished(otherId) || viewerIsStaff)
+                && (!otherInMatch || viewerInStaffMode);
             if (shouldSee && !player.canSee(other)) {
                 player.showPlayer(plugin, other);
             } else if (!shouldSee && player.canSee(other)) {
                 player.hidePlayer(plugin, other);
             }
+        }
+        if (cache != null) {
+            cache.lastVisSignature = Integer.MIN_VALUE;
         }
     }
 

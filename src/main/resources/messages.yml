@@ -55,6 +55,7 @@ match:
   spectating-joined: "<gray>Now spectating the active match.</gray> <dark_gray>(</dark_gray><white>/uhc tp</white> <gray>or press</gray> <white>F</white> <gray>to teleport</gray><dark_gray>)</dark_gray>"
   spectating-left: "<yellow>Stopped spectating and returned to lobby.</yellow>"
   spectator-chat-format: "<dark_gray>[Spec]</dark_gray> <gray>{player}</gray><dark_gray>:</dark_gray> <gray>{message}</gray>"
+  chat-format: "{tag}<{name_color}>{player}</{name_color}><dark_gray>:</dark_gray> <white>{message}</white>"
   spectator-menu-empty: "<gray>No alive players available to teleport to.</gray>"
   spectator-target-unavailable: "<red>That player is no longer available to spectate.</red>"
   forfeited: "<yellow>You forfeited the match and returned to lobby.</yellow>"

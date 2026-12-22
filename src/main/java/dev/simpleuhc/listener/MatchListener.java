@@ -1091,6 +1091,31 @@ public final class MatchListener implements Listener {
                 return senderInMatch != recipientInMatch;
             });
         }
+
+        if (matchEngine.isAlive(senderId) && plugin.pluginConfig().nametags().enabled()) {
+            PluginConfig.Nametags tagCfg = plugin.pluginConfig().nametags();
+            var badgeOpt = teamManager.badgeOf(senderId);
+            if (badgeOpt.isPresent()) {
+                TeamManager.MatchBadge badge = badgeOpt.get();
+                String tag = tagCfg.format()
+                    .replace("{color}", badge.colorName())
+                    .replace("{number}", String.valueOf(badge.number()));
+                String nameColor = tagCfg.colorPlayerName() ? badge.colorName() : "white";
+                String fmt = plugin.messages().raw("match.chat-format");
+                if (fmt == null || fmt.isBlank() || fmt.startsWith("<red>Missing message:")) {
+                    fmt = "{tag}<{name_color}>{player}</{name_color}><dark_gray>:</dark_gray> <white>{message}</white>";
+                }
+                var mm = net.kyori.adventure.text.minimessage.MiniMessage.miniMessage();
+                String plain = PlainTextComponentSerializer.plainText().serialize(event.message());
+                var rendered = plugin.messages().parse(fmt, Map.of(
+                    "tag", tag,
+                    "name_color", nameColor,
+                    "player", mm.escapeTags(sender.getName()),
+                    "message", mm.escapeTags(plain)
+                ));
+                event.renderer((source, sourceDisplayName, message, viewer) -> rendered);
+            }
+        }
     }
 
     private boolean isProtectedLobbyAction(Player player, org.bukkit.World world, PluginConfig cfg) {

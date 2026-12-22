@@ -513,7 +513,7 @@ public record PluginConfig(
         var nametags = new Nametags(
             cfg.getBoolean("nametags.enabled", true),
             cfg.getString("nametags.format", "<{color}>⚑ #{number}</{color}> "),
-            cfg.getBoolean("nametags.color-player-name", false),
+            cfg.getBoolean("nametags.color-player-name", true),
             cfg.getBoolean("nametags.show-health-below-name", true)
         );
 
