@@ -671,7 +671,7 @@ public final class MatchEngine {
                     return;
                 }
                 worldManager.consumeStandby(worlds);
-                worldManager.activateForMatch(worlds);
+                worldManager.activateForMatch(worlds, plugin.pluginConfig());
                 this.matchWorlds = worlds;
                 broadcastQueue("match.world-ready", Map.of());
                 beginScatter(worlds.overworld());

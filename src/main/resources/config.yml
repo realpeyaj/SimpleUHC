@@ -5,7 +5,17 @@ worlds:
   pregen-radius-blocks: 350
   pregen-chunks-per-batch: 4
   pregen-batch-interval-ticks: 2
-  max-seed-attempts: 8
+  always-day: true
+  fixed-time: 6000
+  always-clear-weather: true
+  animal-spawn-limit: 30
+  max-seed-attempts: 12
+  min-distinct-biomes: 3
+  max-water-samples: 2
+  min-villages: 2
+  min-bonus-structures: 2
+  # Optional curated seeds (numeric or string); empty = roll & validate random seeds
+  seed-pool: []
   rejected-center-biomes:
     - ocean
     - river

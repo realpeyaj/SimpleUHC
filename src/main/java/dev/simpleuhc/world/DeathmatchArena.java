@@ -265,6 +265,16 @@ public final class DeathmatchArena {
         world.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
         world.setGameRule(GameRules.SPAWN_MOBS, false);
         world.setGameRule(GameRules.SPECTATORS_GENERATE_CHUNKS, false);
+        if (config.worlds().alwaysDay()) {
+            world.setTime(config.worlds().fixedTime());
+            world.setGameRule(GameRules.ADVANCE_TIME, false);
+        }
+        if (config.worlds().alwaysClearWeather()) {
+            world.setStorm(false);
+            world.setThundering(false);
+            world.setWeatherDuration(0);
+            world.setGameRule(GameRules.ADVANCE_WEATHER, false);
+        }
 
         WorldBorder border = world.getWorldBorder();
         border.reset();

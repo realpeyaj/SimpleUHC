@@ -138,4 +138,29 @@ final class MatchSystemsTest {
     void discordJsonEscapesQuotesAndControlChars() {
         assertEquals("a\\\"b\\\\c\\nd", dev.simpleuhc.integration.DiscordWebhook.escapeJson("a\"b\\c\nd"));
     }
+
+    @Test
+    void worldConfigParsesEnvironmentAndSeedFilters() {
+        var yaml = new org.bukkit.configuration.file.YamlConfiguration();
+        yaml.set("worlds.always-day", true);
+        yaml.set("worlds.fixed-time", 6000);
+        yaml.set("worlds.always-clear-weather", true);
+        yaml.set("worlds.animal-spawn-limit", 32);
+        yaml.set("worlds.min-distinct-biomes", 4);
+        yaml.set("worlds.max-water-samples", 1);
+        yaml.set("worlds.min-villages", 3);
+        yaml.set("worlds.min-bonus-structures", 2);
+        yaml.set("worlds.seed-pool", List.of(123456789L, "manila-uhc"));
+
+        var worlds = dev.simpleuhc.config.PluginConfig.load(yaml).worlds();
+        assertTrue(worlds.alwaysDay());
+        assertEquals(6000L, worlds.fixedTime());
+        assertTrue(worlds.alwaysClearWeather());
+        assertEquals(32, worlds.animalSpawnLimit());
+        assertEquals(4, worlds.minDistinctBiomes());
+        assertEquals(1, worlds.maxWaterSamples());
+        assertEquals(3, worlds.minVillages());
+        assertEquals(2, worlds.minBonusStructures());
+        assertEquals(List.of(123456789L, (long) "manila-uhc".hashCode()), worlds.seedPool());
+    }
 }

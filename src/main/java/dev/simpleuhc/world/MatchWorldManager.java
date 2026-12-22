@@ -16,7 +16,9 @@ import org.bukkit.WorldType;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.entity.SpawnCategory;
+import org.bukkit.generator.structure.Structure;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.StructureSearchResult;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,8 +53,28 @@ public final class MatchWorldManager {
         final AtomicReference<World> nether = new AtomicReference<>();
     }
 
+    private static final Structure[] VILLAGE_STRUCTURES = {
+        Structure.VILLAGE_PLAINS,
+        Structure.VILLAGE_DESERT,
+        Structure.VILLAGE_SAVANNA,
+        Structure.VILLAGE_TAIGA,
+        Structure.VILLAGE_SNOWY
+    };
+
+    private static final Structure[] BONUS_STRUCTURES = {
+        Structure.RUINED_PORTAL,
+        Structure.RUINED_PORTAL_DESERT,
+        Structure.RUINED_PORTAL_JUNGLE,
+        Structure.RUINED_PORTAL_MOUNTAIN,
+        Structure.PILLAGER_OUTPOST,
+        Structure.DESERT_PYRAMID,
+        Structure.JUNGLE_PYRAMID,
+        Structure.TRIAL_CHAMBERS
+    };
+
     private final JavaPlugin plugin;
     private final AtomicInteger worldSequence = new AtomicInteger(1);
+    private final AtomicBoolean structureLocatorUnsupported = new AtomicBoolean(false);
     private final Object standbyLock = new Object();
     private GenerationHandle standbyHandle;
     private volatile Location customLobbySpawn;
@@ -224,12 +247,19 @@ public final class MatchWorldManager {
         }
     }
 
-    public void activateForMatch(MatchWorlds worlds) {
+    public void activateForMatch(MatchWorlds worlds, PluginConfig config) {
         if (worlds == null || !plugin.isEnabled()) {
             return;
         }
-        worlds.overworld().setGameRule(GameRules.SPAWN_MOBS, true);
-        worlds.overworld().setGameRule(GameRules.LOCATOR_BAR, false);
+        World overworld = worlds.overworld();
+        overworld.setGameRule(GameRules.SPAWN_MOBS, true);
+        overworld.setGameRule(GameRules.LOCATOR_BAR, false);
+        overworld.setTime(config.worlds().fixedTime());
+        overworld.setGameRule(GameRules.ADVANCE_TIME, !config.worlds().alwaysDay());
+        overworld.setStorm(false);
+        overworld.setThundering(false);
+        overworld.setWeatherDuration(0);
+        overworld.setGameRule(GameRules.ADVANCE_WEATHER, !config.worlds().alwaysClearWeather());
         if (worlds.nether() != null) {
             worlds.nether().setGameRule(GameRules.SPAWN_MOBS, true);
             worlds.nether().setGameRule(GameRules.LOCATOR_BAR, false);
@@ -352,12 +382,17 @@ public final class MatchWorldManager {
                 return;
             }
             String baseName = nextWorldName(config.worlds().matchWorldPrefix());
-            long seed = ThreadLocalRandom.current().nextLong();
+            List<Long> seedPool = config.worlds().seedPool();
+            boolean curatedSeed = !seedPool.isEmpty();
+            long seed = curatedSeed
+                ? seedPool.get(ThreadLocalRandom.current().nextInt(seedPool.size()))
+                : ThreadLocalRandom.current().nextLong();
 
             World overworld = Bukkit.createWorld(
                 WorldCreator.name(baseName)
                     .environment(World.Environment.NORMAL)
                     .type(WorldType.NORMAL)
+                    .generateStructures(true)
                     .seed(seed)
             );
             if (overworld == null) {
@@ -370,8 +405,13 @@ public final class MatchWorldManager {
                 return;
             }
 
-            // Validate center biome asynchronously without blocking the global tick thread
-            overworld.getChunkAtAsync(0, 0, true).whenComplete((chunk, err) -> {
+            if (curatedSeed) {
+                plugin.getLogger().info("Using curated match seed " + seed + " for " + baseName);
+                finalizeMatchWorldCreation(overworld, baseName, seed, config, handle, onProgressPercent);
+                return;
+            }
+
+            validateCandidateWorld(overworld, config, handle).whenComplete((report, err) -> {
                 if (handle.cancelled.get() || !plugin.isEnabled()) {
                     unloadHandleWorlds(handle);
                     return;
@@ -381,58 +421,268 @@ public final class MatchWorldManager {
                     handle.future.completeExceptionally(err);
                     return;
                 }
-                Bukkit.getRegionScheduler().run(plugin, overworld, 0, 0, regionTask -> {
-                    if (handle.cancelled.get() || !plugin.isEnabled()) {
-                        unloadHandleWorlds(handle);
-                        return;
-                    }
-                    Biome centerBiome = overworld.getBiome(0, overworld.getHighestBlockYAt(0, 0), 0);
-                    boolean badCenter = isRejectedBiome(centerBiome, config.worlds().rejectedCenterBiomes());
-
-                    if (badCenter && attempt < config.worlds().maxSeedAttempts()) {
-                        plugin.getLogger().info("Rejected seed " + seed + " (center biome: " + centerBiome.key().asString() + "), retrying...");
-                        handle.overworld.compareAndSet(overworld, null);
-                        unloadAndDelete(overworld);
-                        createWithSeedFilter(config, attempt + 1, handle, onProgressPercent);
-                        return;
-                    }
-
-                    Bukkit.getGlobalRegionScheduler().run(plugin, setupTask -> {
-                        if (handle.cancelled.get() || !plugin.isEnabled()) {
-                            unloadHandleWorlds(handle);
-                            return;
-                        }
-                        configureMatchWorld(overworld, config, false);
-
-                        World nether = null;
-                        if (config.worlds().netherEnabled()) {
-                            nether = Bukkit.createWorld(
-                                WorldCreator.name(baseName + "_nether")
-                                    .environment(World.Environment.NETHER)
-                                    .seed(seed)
-                            );
-                            if (nether != null) {
-                                handle.nether.set(nether);
-                                configureMatchWorld(nether, config, true);
-                            }
-                        }
-
-                        MatchWorlds worlds = new MatchWorlds(overworld, nether);
-                        pregenerateChunks(overworld, config, handle, onProgressPercent)
-                            .whenComplete((ignored, pregenErr) -> {
-                                if (handle.cancelled.get()) {
-                                    unloadHandleWorlds(handle);
-                                } else if (pregenErr != null) {
-                                    unloadHandleWorlds(handle);
-                                    handle.future.completeExceptionally(pregenErr);
-                                } else {
-                                    handle.future.complete(worlds);
-                                }
-                            });
-                    });
-                });
+                if (!report.accepted() && attempt < config.worlds().maxSeedAttempts()) {
+                    plugin.getLogger().info("Rejected seed " + seed + " (attempt " + attempt + "/"
+                        + config.worlds().maxSeedAttempts() + ": " + report.summary() + "), retrying...");
+                    handle.overworld.compareAndSet(overworld, null);
+                    unloadAndDelete(overworld);
+                    createWithSeedFilter(config, attempt + 1, handle, onProgressPercent);
+                    return;
+                }
+                plugin.getLogger().info((report.accepted() ? "Accepted" : "Using fallback")
+                    + " match seed " + seed + " (" + report.summary() + ")");
+                finalizeMatchWorldCreation(overworld, baseName, seed, config, handle, onProgressPercent);
             });
         });
+    }
+
+    private void finalizeMatchWorldCreation(
+        World overworld,
+        String baseName,
+        long seed,
+        PluginConfig config,
+        GenerationHandle handle,
+        IntConsumer onProgressPercent
+    ) {
+        Bukkit.getGlobalRegionScheduler().run(plugin, setupTask -> {
+            if (handle.cancelled.get() || !plugin.isEnabled()) {
+                unloadHandleWorlds(handle);
+                return;
+            }
+            configureMatchWorld(overworld, config, false);
+
+            World nether = null;
+            if (config.worlds().netherEnabled()) {
+                nether = Bukkit.createWorld(
+                    WorldCreator.name(baseName + "_nether")
+                        .environment(World.Environment.NETHER)
+                        .generateStructures(true)
+                        .seed(seed)
+                );
+                if (nether != null) {
+                    handle.nether.set(nether);
+                    configureMatchWorld(nether, config, true);
+                }
+            }
+
+            MatchWorlds worlds = new MatchWorlds(overworld, nether);
+            pregenerateChunks(overworld, config, handle, onProgressPercent)
+                .whenComplete((ignored, pregenErr) -> {
+                    if (handle.cancelled.get()) {
+                        unloadHandleWorlds(handle);
+                    } else if (pregenErr != null) {
+                        unloadHandleWorlds(handle);
+                        handle.future.completeExceptionally(pregenErr);
+                    } else {
+                        handle.future.complete(worlds);
+                    }
+                });
+        });
+    }
+
+    private record SeedValidationReport(boolean accepted, String summary) {}
+
+    private CompletableFuture<SeedValidationReport> validateCandidateWorld(
+        World overworld,
+        PluginConfig config,
+        GenerationHandle handle
+    ) {
+        double borderRadius = config.border().initialDiameter() / 2.0;
+        int ring = (int) Math.max(120, Math.min(borderRadius - 80, borderRadius * 0.55));
+        int diag = (int) Math.round(ring * 0.7071);
+        int[][] samples = {
+            {0, 0},
+            {ring, 0}, {-ring, 0}, {0, ring}, {0, -ring},
+            {diag, diag}, {-diag, diag}, {diag, -diag}, {-diag, -diag}
+        };
+
+        AtomicBoolean centerRejected = new AtomicBoolean(false);
+        AtomicReference<String> centerBiomeKey = new AtomicReference<>("unknown");
+        AtomicInteger waterCount = new AtomicInteger(0);
+        Set<String> landBiomes = ConcurrentHashMap.newKeySet();
+        int pregenRadius = config.worlds().pregenRadiusBlocks();
+        List<String> rejectedPatterns = config.worlds().rejectedCenterBiomes();
+
+        CompletableFuture<?>[] biomeTasks = new CompletableFuture<?>[samples.length];
+        for (int i = 0; i < samples.length; i++) {
+            final int idx = i;
+            final int sx = samples[i][0];
+            final int sz = samples[i][1];
+            final int cx = sx >> 4;
+            final int cz = sz >> 4;
+            CompletableFuture<Void> pointFuture = new CompletableFuture<>();
+            biomeTasks[i] = pointFuture;
+            overworld.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
+                if (err != null) {
+                    pointFuture.completeExceptionally(err);
+                    return;
+                }
+                if (handle.cancelled.get() || !plugin.isEnabled()) {
+                    pointFuture.complete(null);
+                    return;
+                }
+                Bukkit.getRegionScheduler().run(plugin, overworld, cx, cz, regionTask -> {
+                    try {
+                        int y = overworld.getHighestBlockYAt(sx, sz);
+                        Biome biome = overworld.getBiome(sx, y, sz);
+                        String key = biome.key().value().toLowerCase(Locale.ROOT);
+                        boolean water = isRejectedBiome(biome, rejectedPatterns);
+                        if (idx == 0) {
+                            centerBiomeKey.set(key);
+                            centerRejected.set(water);
+                        }
+                        if (water) {
+                            waterCount.incrementAndGet();
+                        } else {
+                            landBiomes.add(key);
+                        }
+                        if (Math.abs(sx) > pregenRadius || Math.abs(sz) > pregenRadius) {
+                            overworld.unloadChunkRequest(cx, cz);
+                        }
+                        pointFuture.complete(null);
+                    } catch (Throwable t) {
+                        pointFuture.completeExceptionally(t);
+                    }
+                });
+            });
+        }
+
+        CompletableFuture<SeedValidationReport> result = new CompletableFuture<>();
+        CompletableFuture.allOf(biomeTasks).whenComplete((ignored, err) -> {
+            if (err != null) {
+                result.completeExceptionally(err);
+                return;
+            }
+            if (handle.cancelled.get() || !plugin.isEnabled()) {
+                result.complete(new SeedValidationReport(false, "cancelled"));
+                return;
+            }
+            int landPoints = samples.length - waterCount.get();
+            if (centerRejected.get()) {
+                result.complete(new SeedValidationReport(false, "center biome=" + centerBiomeKey.get()));
+                return;
+            }
+            if (waterCount.get() > config.worlds().maxWaterSamples()) {
+                result.complete(new SeedValidationReport(false,
+                    "too much water (land=" + landPoints + "/" + samples.length + ", biomes=" + landBiomes.size() + ")"));
+                return;
+            }
+            if (landBiomes.size() < config.worlds().minDistinctBiomes()) {
+                result.complete(new SeedValidationReport(false,
+                    "low biome diversity (land=" + landPoints + "/" + samples.length + ", biomes=" + landBiomes.size() + ")"));
+                return;
+            }
+
+            int minVillages = config.worlds().minVillages();
+            int minBonus = config.worlds().minBonusStructures();
+            if ((minVillages <= 0 && minBonus <= 0) || structureLocatorUnsupported.get()) {
+                result.complete(new SeedValidationReport(true,
+                    "land=" + landPoints + "/" + samples.length + ", biomes=" + landBiomes.size()));
+                return;
+            }
+
+            double usableRadius = Math.max(128.0, borderRadius - 48.0);
+            int q = (int) Math.max(160.0, Math.min(usableRadius - 100.0, usableRadius * 0.52));
+            int[][] quadrants = {{q, q}, {-q, q}, {q, -q}, {-q, -q}};
+            int searchChunks = Math.max(12, Math.min(24, (int) Math.ceil(usableRadius / 28.0)));
+
+            Set<String> foundVillages = new HashSet<>();
+            Set<String> foundBonus = new HashSet<>();
+            scanStructureQuadrant(
+                overworld, quadrants, 0, searchChunks, usableRadius,
+                minVillages, minBonus, landPoints, samples.length, landBiomes.size(),
+                foundVillages, foundBonus, handle, result
+            );
+        });
+        return result;
+    }
+
+    private void scanStructureQuadrant(
+        World overworld,
+        int[][] quadrants,
+        int index,
+        int searchChunks,
+        double usableRadius,
+        int minVillages,
+        int minBonus,
+        int landPoints,
+        int totalSamples,
+        int biomeCount,
+        Set<String> foundVillages,
+        Set<String> foundBonus,
+        GenerationHandle handle,
+        CompletableFuture<SeedValidationReport> out
+    ) {
+        if (handle.cancelled.get() || !plugin.isEnabled()) {
+            out.complete(new SeedValidationReport(false, "cancelled"));
+            return;
+        }
+        boolean enoughVillages = foundVillages.size() >= minVillages;
+        boolean enoughBonus = foundBonus.size() >= minBonus;
+        if ((enoughVillages && enoughBonus) || index >= quadrants.length) {
+            boolean ok = enoughVillages && enoughBonus;
+            String summary = "land=" + landPoints + "/" + totalSamples
+                + ", biomes=" + biomeCount
+                + ", villages=" + foundVillages.size()
+                + ", structures=" + foundBonus.size();
+            out.complete(new SeedValidationReport(ok, summary));
+            return;
+        }
+
+        int qx = quadrants[index][0];
+        int qz = quadrants[index][1];
+        Bukkit.getRegionScheduler().run(plugin, overworld, qx >> 4, qz >> 4, task -> {
+            if (handle.cancelled.get() || !plugin.isEnabled()) {
+                out.complete(new SeedValidationReport(false, "cancelled"));
+                return;
+            }
+            try {
+                Location origin = new Location(overworld, qx, 64, qz);
+                if (foundVillages.size() < minVillages) {
+                    for (Structure s : VILLAGE_STRUCTURES) {
+                        recordStructureIfInside(overworld, origin, s, searchChunks, usableRadius, foundVillages);
+                    }
+                }
+                if (foundBonus.size() < minBonus) {
+                    for (Structure s : BONUS_STRUCTURES) {
+                        recordStructureIfInside(overworld, origin, s, searchChunks, usableRadius, foundBonus);
+                    }
+                }
+            } catch (Throwable t) {
+                if (structureLocatorUnsupported.compareAndSet(false, true)) {
+                    plugin.getLogger().log(Level.WARNING,
+                        "Structure pre-validation skipped on this server runtime; falling back to biome/land seed filter.", t);
+                }
+                out.complete(new SeedValidationReport(true,
+                    "land=" + landPoints + "/" + totalSamples + ", biomes=" + biomeCount));
+                return;
+            }
+
+            scanStructureQuadrant(
+                overworld, quadrants, index + 1, searchChunks, usableRadius,
+                minVillages, minBonus, landPoints, totalSamples, biomeCount,
+                foundVillages, foundBonus, handle, out
+            );
+        });
+    }
+
+    private void recordStructureIfInside(
+        World world,
+        Location origin,
+        Structure structure,
+        int searchChunks,
+        double usableRadius,
+        Set<String> sink
+    ) {
+        StructureSearchResult found = world.locateNearestStructure(origin, structure, searchChunks, false);
+        if (found == null) {
+            return;
+        }
+        Location loc = found.getLocation();
+        if (Math.abs(loc.getX()) <= usableRadius && Math.abs(loc.getZ()) <= usableRadius) {
+            String key = System.identityHashCode(structure) + ":" + (loc.getBlockX() >> 5) + ":" + (loc.getBlockZ() >> 5);
+            sink.add(key);
+        }
     }
 
     private void configureMatchWorld(World world, PluginConfig config, boolean nether) {
@@ -440,10 +690,13 @@ public final class MatchWorldManager {
         // when unloaded instead of discarding chunks and pinning worldgen entities in RAM.
         world.setAutoSave(true);
         world.setDifficulty(Difficulty.HARD);
-        world.setTime(1000L);
+        world.setTime(config.worlds().fixedTime());
         world.setStorm(false);
         world.setThundering(false);
+        world.setWeatherDuration(0);
 
+        world.setGameRule(GameRules.ADVANCE_TIME, !config.worlds().alwaysDay());
+        world.setGameRule(GameRules.ADVANCE_WEATHER, !config.worlds().alwaysClearWeather());
         world.setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, config.rules().naturalRegeneration());
         world.setGameRule(GameRules.LOCATOR_BAR, false);
         world.setGameRule(GameRules.IMMEDIATE_RESPAWN, true);
@@ -456,7 +709,7 @@ public final class MatchWorldManager {
 
         // Trim non-essential mob caps & simulation distance on ephemeral match worlds to keep MSPT low
         world.setSpawnLimit(SpawnCategory.MONSTER, 40);
-        world.setSpawnLimit(SpawnCategory.ANIMAL, 10);
+        world.setSpawnLimit(SpawnCategory.ANIMAL, config.worlds().animalSpawnLimit());
         world.setSpawnLimit(SpawnCategory.WATER_AMBIENT, 4);
         world.setSpawnLimit(SpawnCategory.WATER_ANIMAL, 3);
         world.setSpawnLimit(SpawnCategory.WATER_UNDERGROUND_CREATURE, 2);

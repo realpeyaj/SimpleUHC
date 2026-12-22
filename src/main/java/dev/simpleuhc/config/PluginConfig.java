@@ -65,7 +65,16 @@ public record PluginConfig(
         int pregenRadiusBlocks,
         int pregenChunksPerBatch,
         long pregenBatchIntervalTicks,
+        boolean alwaysDay,
+        long fixedTime,
+        boolean alwaysClearWeather,
+        int animalSpawnLimit,
         int maxSeedAttempts,
+        int minDistinctBiomes,
+        int maxWaterSamples,
+        int minVillages,
+        int minBonusStructures,
+        List<Long> seedPool,
         List<String> rejectedCenterBiomes,
         boolean netherEnabled,
         boolean evacuateNetherBeforeMeetup
@@ -305,6 +314,21 @@ public record PluginConfig(
         if (rejectedBiomes.isEmpty()) {
             rejectedBiomes = List.of("ocean", "river");
         }
+        List<Long> seedPool = new ArrayList<>();
+        for (Object rawSeed : cfg.getList("worlds.seed-pool", List.of())) {
+            if (rawSeed instanceof Number n) {
+                seedPool.add(n.longValue());
+            } else if (rawSeed != null) {
+                String text = rawSeed.toString().trim();
+                if (!text.isEmpty()) {
+                    try {
+                        seedPool.add(Long.parseLong(text));
+                    } catch (NumberFormatException ignored) {
+                        seedPool.add((long) text.hashCode());
+                    }
+                }
+            }
+        }
         var worlds = new Worlds(
             cfg.getString("worlds.lobby-world", "world"),
             cfg.getString("worlds.match-world-prefix", "uhc_match_"),
@@ -312,7 +336,16 @@ public record PluginConfig(
             Math.max(128, cfg.getInt("worlds.pregen-radius-blocks", 350)),
             Math.max(1, cfg.getInt("worlds.pregen-chunks-per-batch", 4)),
             Math.max(1L, cfg.getLong("worlds.pregen-batch-interval-ticks", 2L)),
-            Math.max(1, cfg.getInt("worlds.max-seed-attempts", 8)),
+            cfg.getBoolean("worlds.always-day", true),
+            Math.max(0L, Math.min(24000L, cfg.getLong("worlds.fixed-time", 6000L))),
+            cfg.getBoolean("worlds.always-clear-weather", true),
+            Math.max(4, cfg.getInt("worlds.animal-spawn-limit", 30)),
+            Math.max(1, cfg.getInt("worlds.max-seed-attempts", 12)),
+            Math.max(1, Math.min(9, cfg.getInt("worlds.min-distinct-biomes", 3))),
+            Math.max(0, Math.min(8, cfg.getInt("worlds.max-water-samples", 2))),
+            Math.max(0, cfg.getInt("worlds.min-villages", 2)),
+            Math.max(0, cfg.getInt("worlds.min-bonus-structures", 2)),
+            List.copyOf(seedPool),
             rejectedBiomes,
             cfg.getBoolean("worlds.nether.enabled", false),
             cfg.getBoolean("worlds.nether.evacuate-before-meetup", true)
