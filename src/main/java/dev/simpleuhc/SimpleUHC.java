@@ -205,6 +205,10 @@ public final class SimpleUHC extends JavaPlugin {
         return spectatorMenu;
     }
 
+    public TeamManager teamManager() {
+        return teamManager;
+    }
+
     private void mergeMissingConfigDefaults() {
         var cfg = getConfig();
         var defaults = cfg.getDefaults();

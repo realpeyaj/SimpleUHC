@@ -9,6 +9,8 @@ general:
 
 queue:
   joined: "<green>Joined queue</green> <dark_gray>(</dark_gray><gold>{count}/{max}</gold><dark_gray>)</dark_gray>"
+  joined-via-party: "<green>Queued with your team</green> <gold>{team}</gold> <dark_gray>(</dark_gray><gold>{count}/{max}</gold><dark_gray>)</dark_gray>"
+  bumped: "<yellow>You were moved out of the queue by a priority player.</yellow>"
   left: "<yellow>Left the queue.</yellow>"
   already-in: "<gray>You are already in the queue.</gray>"
   not-in: "<gray>You are not in the queue.</gray>"
@@ -38,6 +40,7 @@ match:
   eliminated: "<red>{victim}</red> <gray>was eliminated.</gray> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
   eliminated-by: "<red>{victim}</red> <gray>was slain by</gray> <gold>{killer}</gold> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
   combat-logged: "<red>{victim}</red> <gray>combat-logged against</gray> <gold>{killer}</gold> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
+  team-eliminated: "<dark_red><bold>{team}</bold></dark_red> <gray>has been eliminated!</gray> <dark_gray>(</dark_gray><green>{teams} teams left</green><dark_gray>)</dark_gray>"
   disconnect-grace: "<yellow>{player}</yellow> <gray>disconnected and has</gray> <gold>{seconds}s</gold> <gray>to reconnect.</gray>"
   reconnected: "<green>{player}</green> <gray>reconnected to the match.</gray>"
   winner-solo: "<gold><bold>{winner}</bold></gold> <green>won the UHC!</green> <dark_gray>(</dark_gray><yellow>{kills} kills</yellow><dark_gray>)</dark_gray>"

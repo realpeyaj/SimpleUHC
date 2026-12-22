@@ -59,13 +59,17 @@ public final class MatchEngine {
 
     private record CombatTag(UUID attackerId, String attackerName, long expiresAtMillis) {}
 
+    public record PlayerCoords(UUID worldUid, double x, double z, String name) {}
+
     private final Set<UUID> queue = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Long> queueJoinedAt = new ConcurrentHashMap<>();
     private final Set<UUID> alive = ConcurrentHashMap.newKeySet();
     private final Set<UUID> spectators = ConcurrentHashMap.newKeySet();
     private final Set<UUID> eliminatedThisMatch = ConcurrentHashMap.newKeySet();
     private final Set<UUID> pendingLobbyReturn = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> displayedHealth = new ConcurrentHashMap<>();
+    private final Map<UUID, PlayerCoords> playerCoords = new ConcurrentHashMap<>();
     private final Map<UUID, String> participantNames = new ConcurrentHashMap<>();
     private static final long QUEUE_COOLDOWN_MS = 1_500L;
 
@@ -133,6 +137,7 @@ public final class MatchEngine {
             tickerTask = null;
         }
         this.matchWorlds = null;
+        queueJoinedAt.clear();
         queueCooldowns.clear();
         pendingLobbyReturn.clear();
         clearMatchState();
@@ -239,6 +244,14 @@ public final class MatchEngine {
         return displayedHealth.getOrDefault(uuid, 20);
     }
 
+    public void updatePlayerCoords(UUID uuid, UUID worldUid, double x, double z, String name) {
+        playerCoords.put(uuid, new PlayerCoords(worldUid, x, z, name));
+    }
+
+    public PlayerCoords playerCoordsOf(UUID uuid) {
+        return playerCoords.get(uuid);
+    }
+
     public long phaseRemainingSeconds() {
         return phaseRemainingSeconds;
     }
@@ -279,28 +292,95 @@ public final class MatchEngine {
     public boolean joinQueue(Player player) {
         PluginConfig cfg = plugin.pluginConfig();
         Messages msg = plugin.messages();
+        UUID id = player.getUniqueId();
         if (phase != MatchPhase.LOBBY) {
             msg.send(player, "queue.match-running");
             return false;
         }
-        if (queue.contains(player.getUniqueId())) {
+        if (queue.contains(id)) {
             msg.send(player, "queue.already-in");
             return false;
         }
-        if (isOnQueueCooldown(player.getUniqueId())) {
+        if (isOnQueueCooldown(id)) {
             return false;
         }
-        if (queue.size() >= cfg.queue().maxPlayers()) {
+        if (!ensureQueueCapacity(player, cfg)) {
             msg.send(player, "queue.full");
             return false;
         }
-        queue.add(player.getUniqueId());
+        queue.add(id);
+        queueJoinedAt.put(id, System.nanoTime());
         plugin.sounds().play(player, SoundEffects.Cue.QUEUE_JOIN);
         msg.send(player, "queue.joined", Map.of(
             "count", String.valueOf(queue.size()),
             "max", String.valueOf(cfg.queue().maxPlayers())
         ));
+
+        // Party / team auto-queue when the team leader queues in team mode
+        if (cfg.queue().teamSize() > 1) {
+            teamManager.teamOf(id).ifPresent(team -> {
+                if (!team.leader().equals(id)) {
+                    return;
+                }
+                for (UUID memberId : team.members()) {
+                    if (memberId.equals(id) || queue.contains(memberId) || plugin.staffManager().isInStaffMode(memberId)) {
+                        continue;
+                    }
+                    Player member = Bukkit.getPlayer(memberId);
+                    if (member == null || !member.isOnline()) {
+                        continue;
+                    }
+                    if (!ensureQueueCapacity(member, cfg)) {
+                        break;
+                    }
+                    queue.add(memberId);
+                    queueJoinedAt.put(memberId, System.nanoTime());
+                    plugin.sounds().play(member, SoundEffects.Cue.QUEUE_JOIN);
+                    msg.send(member, "queue.joined-via-party", Map.of(
+                        "team", team.name(),
+                        "count", String.valueOf(queue.size()),
+                        "max", String.valueOf(cfg.queue().maxPlayers())
+                    ));
+                }
+            });
+        }
+
         evaluateCountdown();
+        return true;
+    }
+
+    private boolean ensureQueueCapacity(Player incoming, PluginConfig cfg) {
+        int max = cfg.queue().maxPlayers();
+        if (queue.size() < max) {
+            return true;
+        }
+        if (!incoming.hasPermission("simpleuhc.queue.priority")) {
+            return false;
+        }
+        // Bump the most recently joined non-priority player to make room
+        UUID bumpCandidate = null;
+        long latestJoined = Long.MIN_VALUE;
+        for (UUID queuedId : queue) {
+            Player queued = Bukkit.getPlayer(queuedId);
+            if (queued != null && queued.hasPermission("simpleuhc.queue.priority")) {
+                continue;
+            }
+            long joinedAt = queueJoinedAt.getOrDefault(queuedId, 0L);
+            if (joinedAt >= latestJoined) {
+                latestJoined = joinedAt;
+                bumpCandidate = queuedId;
+            }
+        }
+        if (bumpCandidate == null) {
+            return false;
+        }
+        queue.remove(bumpCandidate);
+        queueJoinedAt.remove(bumpCandidate);
+        Player bumped = Bukkit.getPlayer(bumpCandidate);
+        if (bumped != null && bumped.isOnline()) {
+            plugin.sounds().play(bumped, SoundEffects.Cue.QUEUE_LEAVE);
+            plugin.messages().send(bumped, "queue.bumped");
+        }
         return true;
     }
 
@@ -313,6 +393,7 @@ public final class MatchEngine {
                 return false;
             }
             if (queue.remove(id)) {
+                queueJoinedAt.remove(id);
                 plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
                 msg.send(player, "queue.left");
                 evaluateCountdown();
@@ -342,6 +423,7 @@ public final class MatchEngine {
             return;
         }
         displayedHealth.remove(id);
+        playerCoords.remove(id);
         combatLogger.markReconnected(id);
         CombatTag tag = combatTags.remove(id);
         PluginConfig cfg = plugin.pluginConfig();
@@ -385,6 +467,7 @@ public final class MatchEngine {
 
         plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
         plugin.messages().send(player, "match.forfeited");
+        announceTeamEliminationIfWiped(id);
         scheduleWinConditionCheck();
     }
 
@@ -392,14 +475,17 @@ public final class MatchEngine {
         spectators.remove(uuid);
         if (phase.isActiveMatch() && phase != MatchPhase.SCATTERING && alive.remove(uuid)) {
             displayedHealth.remove(uuid);
+            playerCoords.remove(uuid);
             combatLogger.markReconnected(uuid);
             combatTags.remove(uuid);
+            announceTeamEliminationIfWiped(uuid);
             scheduleWinConditionCheck();
         }
     }
 
     public void removeFromQueueQuietly(UUID uuid) {
         if (queue.remove(uuid)) {
+            queueJoinedAt.remove(uuid);
             evaluateCountdown();
         }
     }
@@ -578,6 +664,7 @@ public final class MatchEngine {
             }
         }
         queue.clear();
+        queueJoinedAt.clear();
 
         if (readyPlayers.isEmpty()) {
             endMatchCleanupNow();
@@ -1172,6 +1259,7 @@ public final class MatchEngine {
         }
         eliminatedThisMatch.add(victimId);
         displayedHealth.remove(victimId);
+        playerCoords.remove(victimId);
         deathLocations.put(victimId, victim.getLocation().clone());
         combatLogger.markReconnected(victimId);
         CombatTag tag = combatTags.remove(victimId);
@@ -1221,6 +1309,7 @@ public final class MatchEngine {
                 sendToLobby(victim);
             }
         }
+        announceTeamEliminationIfWiped(victimId);
         scheduleWinConditionCheck();
     }
 
@@ -1263,6 +1352,7 @@ public final class MatchEngine {
         }
         eliminatedThisMatch.add(id);
         displayedHealth.remove(id);
+        playerCoords.remove(id);
         combatLogger.markReconnected(id);
         combatTags.remove(id);
 
@@ -1316,6 +1406,7 @@ public final class MatchEngine {
                 "alive", String.valueOf(alive.size())
             ));
         }
+        announceTeamEliminationIfWiped(id);
         scheduleWinConditionCheck();
     }
 
@@ -1455,6 +1546,7 @@ public final class MatchEngine {
         }
         eliminatedThisMatch.add(uuid);
         displayedHealth.remove(uuid);
+        playerCoords.remove(uuid);
         PluginConfig cfg = plugin.pluginConfig();
         PlayerStats stats = statsStore.getCached(uuid, name);
         int newElo = Math.max(cfg.elo().minElo(), stats.elo() - (cfg.elo().kFactor() / 2));
@@ -1464,7 +1556,25 @@ public final class MatchEngine {
             "victim", name,
             "alive", String.valueOf(alive.size())
         ));
+        announceTeamEliminationIfWiped(uuid);
         checkWinCondition();
+    }
+
+    private void announceTeamEliminationIfWiped(UUID eliminatedPlayerId) {
+        if (plugin.pluginConfig().queue().teamSize() <= 1) {
+            return;
+        }
+        teamManager.teamOf(eliminatedPlayerId).ifPresent(team -> {
+            for (UUID memberId : team.members()) {
+                if (alive.contains(memberId)) {
+                    return;
+                }
+            }
+            broadcastMatch("match.team-eliminated", Map.of(
+                "team", team.name(),
+                "teams", String.valueOf(aliveTeamCount())
+            ));
+        });
     }
 
     private void applyKillElo(UUID killerId, String killerName, UUID victimId, String victimName, PluginConfig cfg) {
@@ -1643,6 +1753,7 @@ public final class MatchEngine {
         eliminatedThisMatch.clear();
         matchKills.clear();
         displayedHealth.clear();
+        playerCoords.clear();
         participantNames.clear();
         combatTags.clear();
         deathLocations.clear();

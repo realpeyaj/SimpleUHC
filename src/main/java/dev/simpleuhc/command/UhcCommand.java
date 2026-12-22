@@ -26,8 +26,9 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "tp", "start", "stop", "skip", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "tp", "start", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
     );
+    private static final List<String> MODE_PRESETS = List.of("solo", "duo", "trio", "squad", "to2", "to3", "to4");
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
     private static final List<String> DM_SIZE_PRESETS = List.of("60x60", "80x80", "100x100", "120x120");
 
@@ -127,6 +128,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     msg.send(sender, "match.phase-skipped", Map.of("phase", next.label()));
                 }
             }
+            case "mode" -> handleMode(sender, args, msg);
             case "size" -> handleSize(sender, args, msg);
             case "crate" -> handleCrate(sender, args, msg);
             case "scenarios" -> handleScenarios(sender, args, msg);
@@ -189,6 +191,61 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 ));
             }
         }
+    }
+
+    private void handleMode(CommandSender sender, String[] args, Messages msg) {
+        if (!sender.hasPermission("simpleuhc.host")) {
+            msg.send(sender, "general.no-permission");
+            return;
+        }
+        if (matchEngine.phase() != MatchPhase.LOBBY) {
+            msg.send(sender, "queue.match-running");
+            return;
+        }
+        if (args.length < 2) {
+            int cur = plugin.pluginConfig().queue().teamSize();
+            String label = cur <= 1 ? "Solo" : "To" + cur;
+            sender.sendMessage(msg.parse(
+                "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Current mode:</gray> <aqua>" + label
+                    + "</aqua> <dark_gray>—</dark_gray> <gray>Usage: /uhc mode <solo|duo|trio|squad|to2|to3|to4></gray>"
+            ));
+            return;
+        }
+        int teamSize = parseTeamSize(args[1]);
+        if (teamSize < 1 || teamSize > 8) {
+            sender.sendMessage(msg.parse("<red>Invalid mode.</red> <gray>Use solo, duo (to2), trio (to3), squad (to4), or 1-8.</gray>"));
+            return;
+        }
+        plugin.getConfig().set("queue.team-size", teamSize);
+        plugin.saveConfig();
+        if (teamSize == 1) {
+            plugin.teamManager().clearAll();
+        }
+        plugin.reloadPlugin();
+        String label = teamSize <= 1 ? "Solo" : "To" + teamSize;
+        sender.sendMessage(msg.parse(
+            "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <green>Mode set to</green> <aqua>" + label + "</aqua><green>.</green>"
+        ));
+    }
+
+    private static int parseTeamSize(String raw) {
+        String clean = raw.trim().toLowerCase(Locale.ROOT);
+        return switch (clean) {
+            case "solo", "ffa", "to1" -> 1;
+            case "duo", "duos", "to2" -> 2;
+            case "trio", "trios", "to3" -> 3;
+            case "squad", "squads", "to4" -> 4;
+            default -> {
+                if (clean.startsWith("to")) {
+                    clean = clean.substring(2);
+                }
+                try {
+                    yield Integer.parseInt(clean);
+                } catch (NumberFormatException e) {
+                    yield -1;
+                }
+            }
+        };
     }
 
     private void handleSize(CommandSender sender, String[] args, Messages msg) {
@@ -624,6 +681,10 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("start")) {
             return List.of("force");
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("mode")) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return MODE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("size")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);

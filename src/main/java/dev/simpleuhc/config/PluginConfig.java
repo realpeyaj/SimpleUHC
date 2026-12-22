@@ -184,6 +184,7 @@ public record PluginConfig(
         long updateIntervalTicks,
         int dangerEdgeDistance,
         String matchFormat,
+        String teammateSuffix,
         String queuedFormat,
         String preparingFormat,
         String spectatorFormat
@@ -463,7 +464,8 @@ public record PluginConfig(
             cfg.getBoolean("actionbar.enabled", true),
             Math.max(5L, cfg.getLong("actionbar.update-interval-ticks", 10L)),
             Math.max(5, cfg.getInt("actionbar.danger-edge-distance", 30)),
-            cfg.getString("actionbar.match-format", "<gold>{arrow} 0,0</gold> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"),
+            cfg.getString("actionbar.match-format", "<dark_red>{arrow} 0,0</dark_red> <white>{center_dist}m</white>  <dark_gray>│</dark_gray>  <gray>Edge</gray> <{edge_color}>{border_edge}m</{edge_color}>"),
+            cfg.getString("actionbar.teammate-suffix", "  <dark_gray>│</dark_gray>  <aqua>{mate_arrow} {mate_name} {mate_dist}m</aqua>"),
             cfg.getString("actionbar.queued-format", "<dark_red>◆</dark_red> <gray>In Queue</gray> <dark_gray>│</dark_gray> <white>Waiting for players</white>"),
             cfg.getString("actionbar.preparing-format", "<dark_red>◆</dark_red> <gray>Preparing world</gray> <dark_gray>│</dark_gray> <yellow>{percent}%</yellow>"),
             cfg.getString("actionbar.spectator-format", "<gray>Spectating</gray> <dark_gray>│</dark_gray> <green>{alive} alive</green> <dark_gray>│</dark_gray> <red>±{border_radius}</red>")

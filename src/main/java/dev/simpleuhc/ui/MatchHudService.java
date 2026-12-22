@@ -274,6 +274,9 @@ public final class MatchHudService {
             }
 
             Location loc = player.getLocation();
+            UUID worldUid = loc.getWorld().getUID();
+            matchEngine.updatePlayerCoords(id, worldUid, loc.getX(), loc.getZ(), player.getName());
+
             Location center = matchEngine.activeBorderCenter();
             double cx = center != null ? center.getX() : 0.0;
             double cz = center != null ? center.getZ() : 0.0;
@@ -291,6 +294,13 @@ public final class MatchHudService {
                 .replace("{center_dist}", String.valueOf(centerDist))
                 .replace("{border_edge}", String.valueOf(borderEdge))
                 .replace("{edge_color}", edgeColor);
+
+            if (plugin.pluginConfig().queue().teamSize() > 1 && !abCfg.teammateSuffix().isBlank()) {
+                String mateInfo = buildNearestTeammateSuffix(id, worldUid, loc.getX(), loc.getZ(), loc.getYaw(), abCfg.teammateSuffix());
+                if (!mateInfo.isEmpty()) {
+                    rendered = rendered + mateInfo;
+                }
+            }
             sendActionBar(player, cache, rendered);
             return;
         }
@@ -305,6 +315,40 @@ public final class MatchHudService {
             cache.lastActionBarRaw = null;
             cache.lastActionBarComponent = null;
         }
+    }
+
+    private String buildNearestTeammateSuffix(UUID selfId, UUID worldUid, double selfX, double selfZ, float yaw, String template) {
+        var teamOpt = teamManager.teamOf(selfId);
+        if (teamOpt.isEmpty()) {
+            return "";
+        }
+        MatchEngine.PlayerCoords nearest = null;
+        double nearestDistSq = Double.MAX_VALUE;
+        for (UUID memberId : teamOpt.get().members()) {
+            if (memberId.equals(selfId) || !matchEngine.isAlive(memberId)) {
+                continue;
+            }
+            MatchEngine.PlayerCoords coords = matchEngine.playerCoordsOf(memberId);
+            if (coords == null || !worldUid.equals(coords.worldUid())) {
+                continue;
+            }
+            double dx = selfX - coords.x();
+            double dz = selfZ - coords.z();
+            double distSq = (dx * dx) + (dz * dz);
+            if (distSq < nearestDistSq) {
+                nearestDistSq = distSq;
+                nearest = coords;
+            }
+        }
+        if (nearest == null) {
+            return "";
+        }
+        String arrow = directionArrow(selfX - nearest.x(), selfZ - nearest.z(), yaw);
+        int dist = (int) Math.round(Math.sqrt(nearestDistSq));
+        return template
+            .replace("{mate_arrow}", arrow)
+            .replace("{mate_name}", nearest.name())
+            .replace("{mate_dist}", String.valueOf(dist));
     }
 
     private void clampSpectatorToBorder(Player spectator) {
