@@ -187,7 +187,7 @@ tablist:
   enabled: true
   arena-only: true
   update-interval-ticks: 20
-  header: "\n<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
+  header: "\n<yellow><bold>UHC ROYALE</bold></yellow> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
   footer: "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"
   player-format: "{tag}<{name_color}>{name}</{name_color}>"
 
@@ -204,28 +204,35 @@ actionbar:
 
 scoreboard:
   enabled: true
-  show-in-lobby-idle: false
+  show-in-lobby-idle: true
   update-interval-ticks: 20
   hide-numbers: true
-  title: "<dark_red><bold>UHC</bold></dark_red>"
+  title: "<yellow><bold>UHC ROYALE</bold></yellow>"
   lobby-lines:
+    - "<gray>{date}</gray> <dark_gray>{clock} PH</dark_gray>"
     - ""
-    - " <dark_red>◆</dark_red> <gray>Queue</gray>    <white>{queue}/{max}</white> "
-    - " <yellow>⏱</yellow> <gray>Status</gray>    <white>{status}</white> "
-    - " <aqua>⚑</aqua> <gray>Mode</gray>      <white>{mode}</white> "
+    - "<white>Players:</white> <green>{queue}/{max}</green>"
+    - "<white>{status_label}</white> <green>{status}</green>"
     - ""
-    - " <green>★</green> <gray>ELO</gray>       <green>{elo}</green> "
-    - " <dark_red>⚔</dark_red> <gray>Wins</gray>       <white>{wins}</white> "
+    - "<white>Your ELO:</white> <green>{elo}</green>"
     - ""
+    - "<white>Top ELO</white>"
+    - "{top_elo_rows}"
+    - ""
+    - "<yellow>ip: mc-uhc.peyaj.lol</yellow>"
   match-lines:
+    - "<gray>{date}</gray> <dark_gray>{clock} PH</dark_gray>"
     - ""
-    - " <yellow>⏱</yellow> <gray>{phase}</gray>    <white>{time}</white> "
-    - " <green>◆</green> <gray>Alive</gray>       <white>{alive}</white> "
-    - " <dark_red>⚔</dark_red> <gray>Kills</gray>        <white>{kills}</white> "
-    - " <red>⛨</red> <gray>Border</gray>    <white>±{border_radius}</white> "
+    - "<white>{phase_label}</white>"
+    - "<green>{time}</green>"
     - ""
-    - " <aqua>★</aqua> <gray>ELO</gray>        <aqua>{elo}</aqua> "
+    - "{team_rows}"
     - ""
+    - "<white>Game Stats:</white>"
+    - "{stats_row}"
+    - "<white>Border:</white> <green>±{border_radius}</green>"
+    - ""
+    - "<yellow>ip: mc-uhc.peyaj.lol</yellow>"
 
 sounds:
   enabled: true
@@ -267,7 +274,7 @@ web-dashboard:
   enabled: false
   bind-address: "0.0.0.0"
   port: 8080
-  title: "UHC Statistics"
+  title: "UHC ROYALE"
   # Outbound GitHub Gist sync (for static Vercel hosting behind strict game-host firewalls)
   gist-sync:
     enabled: false

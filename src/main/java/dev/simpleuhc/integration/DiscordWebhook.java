@@ -36,7 +36,7 @@ public final class DiscordWebhook {
             + "\\n**Players:** " + players
             + "\\n**Border:** ±" + borderRadius
             + "\\n**Scenarios:** " + scenarios;
-        sendEmbed(cfg.webhookUrl(), "UHC Match Started", desc, BRAND_COLOR_DARK_RED);
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE Match Started", desc, BRAND_COLOR_DARK_RED);
     }
 
     public void announceMatchEnd(PluginConfig.Discord cfg, String mode, String winner, int winnerKills, int players, long durationSeconds) {
@@ -48,7 +48,7 @@ public final class DiscordWebhook {
             + "\\n**Mode:** " + mode
             + "\\n**Players:** " + players
             + "\\n**Duration:** " + PluginConfig.formatDuration(durationSeconds);
-        sendEmbed(cfg.webhookUrl(), "UHC Match Finished", desc, VICTORY_COLOR_GOLD);
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE Match Finished", desc, VICTORY_COLOR_GOLD);
     }
 
     private void sendEmbed(String url, String title, String description, int color) {

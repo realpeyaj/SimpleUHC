@@ -255,6 +255,22 @@ public final class MatchEngine {
         return matchKills.getOrDefault(uuid, 0);
     }
 
+    public int teamKillsOf(UUID uuid) {
+        var teamOpt = teamManager.teamOf(uuid);
+        if (teamOpt.isEmpty()) {
+            return killsOf(uuid);
+        }
+        int total = 0;
+        for (UUID member : teamOpt.get().members()) {
+            total += matchKills.getOrDefault(member, 0);
+        }
+        return total;
+    }
+
+    public boolean isWaitingForDeathmatch() {
+        return waitingForDeathmatch;
+    }
+
     public void setDisplayedHealth(UUID uuid, int hp) {
         int clamped = Math.max(0, hp);
         Integer prev = displayedHealth.put(uuid, clamped);
@@ -338,7 +354,8 @@ public final class MatchEngine {
         queue.add(id);
         queueJoinedAt.put(id, System.nanoTime());
         plugin.sounds().play(player, SoundEffects.Cue.QUEUE_JOIN);
-        msg.send(player, "queue.joined", Map.of(
+        broadcastLobbyRaw("queue.broadcast-joined", Map.of(
+            "player", player.getName(),
             "count", String.valueOf(queue.size()),
             "max", String.valueOf(cfg.queue().maxPlayers())
         ));
@@ -363,8 +380,8 @@ public final class MatchEngine {
                     queue.add(memberId);
                     queueJoinedAt.put(memberId, System.nanoTime());
                     plugin.sounds().play(member, SoundEffects.Cue.QUEUE_JOIN);
-                    msg.send(member, "queue.joined-via-party", Map.of(
-                        "team", team.name(),
+                    broadcastLobbyRaw("queue.broadcast-joined", Map.of(
+                        "player", member.getName(),
                         "count", String.valueOf(queue.size()),
                         "max", String.valueOf(cfg.queue().maxPlayers())
                     ));
@@ -422,7 +439,11 @@ public final class MatchEngine {
             if (queue.remove(id)) {
                 queueJoinedAt.remove(id);
                 plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
-                msg.send(player, "queue.left");
+                broadcastLobbyRaw("queue.broadcast-left", Map.of(
+                    "player", player.getName(),
+                    "count", String.valueOf(queue.size()),
+                    "max", String.valueOf(plugin.pluginConfig().queue().maxPlayers())
+                ));
                 evaluateCountdown();
                 return true;
             }
@@ -782,7 +803,7 @@ public final class MatchEngine {
         scatterImmunityUntilMillis = System.currentTimeMillis() + 5_000L;
         finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() >= cfg.match().graceSeconds();
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
-        showMatchTitle("<dark_red><bold>UHC</bold></dark_red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
+        showMatchTitle("<yellow><bold>UHC ROYALE</bold></yellow>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
         if (!soloTestMatch) {
             String mode = cfg.queue().teamSize() <= 1 ? "Solo" : "To" + cfg.queue().teamSize();
@@ -1264,7 +1285,16 @@ public final class MatchEngine {
         if (alive.contains(id) || spectators.contains(id)) {
             return false;
         }
-        removeFromQueueQuietly(id);
+        boolean wasQueued = queue.remove(id);
+        queueJoinedAt.remove(id);
+        if (wasQueued) {
+            broadcastLobbyRaw("queue.broadcast-left", Map.of(
+                "player", player.getName(),
+                "count", String.valueOf(queue.size()),
+                "max", String.valueOf(plugin.pluginConfig().queue().maxPlayers())
+            ));
+            evaluateCountdown();
+        }
         if (isCustomDeathmatchActive()) {
             Location center = deathmatchArena.getArenaCenter(cfg);
             if (center != null) {
@@ -1363,7 +1393,16 @@ public final class MatchEngine {
         queueCooldowns.remove(id);
         pendingLobbyReturn.remove(id);
         spectators.remove(id);
-        removeFromQueueQuietly(id);
+        boolean wasQueued = queue.remove(id);
+        queueJoinedAt.remove(id);
+        if (wasQueued) {
+            broadcastLobbyRaw("queue.broadcast-left", Map.of(
+                "player", player.getName(),
+                "count", String.valueOf(queue.size()),
+                "max", String.valueOf(plugin.pluginConfig().queue().maxPlayers())
+            ));
+            evaluateCountdown();
+        }
         if (!alive.contains(id) || !phase.isActiveMatch()) {
             return;
         }
@@ -1989,6 +2028,20 @@ public final class MatchEngine {
 
     public void broadcastMatch(String messageKey, Map<String, String> placeholders) {
         sendToAudience(matchAudience(), messageKey, placeholders);
+    }
+
+    private void broadcastLobbyRaw(String messageKey, Map<String, String> placeholders) {
+        String raw = plugin.messages().raw(messageKey);
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        var comp = plugin.messages().parse(raw, placeholders);
+        PluginConfig cfg = plugin.pluginConfig();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (queue.contains(p.getUniqueId()) || worldManager.isLobbyWorld(p.getWorld(), cfg)) {
+                p.sendMessage(comp);
+            }
+        }
     }
 
     private void sendToAudience(Set<UUID> recipients, String messageKey, Map<String, String> placeholders) {

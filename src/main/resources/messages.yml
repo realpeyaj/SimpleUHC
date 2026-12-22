@@ -1,4 +1,4 @@
-prefix: "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> "
+prefix: "<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> "
 
 general:
   no-permission: "<red>You do not have permission to do that.</red>"
@@ -8,8 +8,10 @@ general:
   deathmatch-set: "<green>Deathmatch arena center set to your current location.</green>"
 
 queue:
-  joined: "<green>Joined queue</green> <dark_gray>(</dark_gray><gold>{count}/{max}</gold><dark_gray>)</dark_gray>"
-  joined-via-party: "<green>Queued with your team</green> <gold>{team}</gold> <dark_gray>(</dark_gray><gold>{count}/{max}</gold><dark_gray>)</dark_gray>"
+  joined: "<green>Joined queue</green> <dark_gray>(</dark_gray><green>{count}/{max}</green><dark_gray>)</dark_gray>"
+  broadcast-joined: "<gray>{player} has joined! (</gray><green>{count}/{max}</green><gray>)</gray>"
+  broadcast-left: "<gray>{player} has left! (</gray><green>{count}/{max}</green><gray>)</gray>"
+  joined-via-party: "<green>Queued with your team</green> <gold>{team}</gold> <dark_gray>(</dark_gray><green>{count}/{max}</green><dark_gray>)</dark_gray>"
   bumped: "<yellow>You were moved out of the queue by a priority player.</yellow>"
   left: "<yellow>Left the queue.</yellow>"
   already-in: "<gray>You are already in the queue.</gray>"
@@ -43,8 +45,8 @@ match:
   team-eliminated: "<dark_red><bold>{team}</bold></dark_red> <gray>has been eliminated!</gray> <dark_gray>(</dark_gray><green>{teams} teams left</green><dark_gray>)</dark_gray>"
   disconnect-grace: "<yellow>{player}</yellow> <gray>disconnected and has</gray> <gold>{seconds}s</gold> <gray>to reconnect.</gray>"
   reconnected: "<green>{player}</green> <gray>reconnected to the match.</gray>"
-  winner-solo: "<gold><bold>{winner}</bold></gold> <green>won the UHC!</green> <dark_gray>(</dark_gray><yellow>{kills} kills</yellow><dark_gray>)</dark_gray>"
-  winner-team: "<gold><bold>{team}</bold></gold> <green>won the UHC!</green>"
+  winner-solo: "<gold><bold>{winner}</bold></gold> <green>won UHC Royale!</green> <dark_gray>(</dark_gray><yellow>{kills} kills</yellow><dark_gray>)</dark_gray>"
+  winner-team: "<gold><bold>{team}</bold></gold> <green>won UHC Royale!</green>"
   draw: "<yellow>Match ended with no survivors.</yellow>"
   stopped: "<yellow>Match stopped by an administrator.</yellow>"
   not-enough-players: "<red>Need at least {min} queued players to start.</red>"

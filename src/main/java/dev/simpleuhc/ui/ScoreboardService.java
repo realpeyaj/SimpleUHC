@@ -22,6 +22,10 @@ import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
 import org.bukkit.scoreboard.Team;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -41,6 +45,8 @@ public final class ScoreboardService {
     private static final String OBJECTIVE_NAME = "simpleuhc_sb";
     private static final String HEALTH_OBJECTIVE_NAME = "simpleuhc_hp";
     private static final int MAX_LINES = 15;
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("MM/dd/yy");
+    private static final DateTimeFormatter CLOCK_FMT = DateTimeFormatter.ofPattern("HH:mm");
     private static final String[] ROW_KEYS = new String[MAX_LINES];
     private static final Component[] BLANK_COMPONENTS = new Component[MAX_LINES];
 
@@ -51,18 +57,27 @@ public final class ScoreboardService {
         }
     }
 
+    private record TeamAliveEntry(TeamManager.MatchBadge badge, int aliveCount) {}
+
     private record SharedSnapshot(
+        String date,
+        String clock,
         String queue,
         String max,
+        String statusLabel,
         String status,
         String mode,
         String phase,
+        String phaseLabel,
         String time,
         String alive,
         String aliveTeams,
         String borderRadius,
         String borderDiameter,
-        String scenarios
+        String scenarios,
+        boolean teamMode,
+        List<String> topEloRows,
+        List<TeamAliveEntry> aliveTeamEntries
     ) {}
 
     private record AliveHp(String name, int hp) {}
@@ -251,11 +266,35 @@ public final class ScoreboardService {
         List<String> templates = inMatch ? sbCfg.matchLines() : sbCfg.lobbyLines();
         PlayerStats stats = statsStore.getCached(id, player.getName());
         int kills = matchEngine.killsOf(id);
+        int teamKills = shared.teamMode() ? matchEngine.teamKillsOf(id) : kills;
 
-        int count = Math.min(MAX_LINES, templates.size());
+        List<String> renderedLines = new ArrayList<>(MAX_LINES);
+        for (String template : templates) {
+            if (renderedLines.size() >= MAX_LINES) {
+                break;
+            }
+            String trimmed = template.trim();
+            if ("{top_elo_rows}".equals(trimmed)) {
+                for (String row : shared.topEloRows()) {
+                    if (renderedLines.size() < MAX_LINES) {
+                        renderedLines.add(row);
+                    }
+                }
+            } else if ("{team_rows}".equals(trimmed)) {
+                for (String row : buildTeamRows(shared, id)) {
+                    if (renderedLines.size() < MAX_LINES) {
+                        renderedLines.add(row);
+                    }
+                }
+            } else {
+                renderedLines.add(resolveLine(template, shared, stats, kills, teamKills, id));
+            }
+        }
+
+        int count = Math.min(MAX_LINES, renderedLines.size());
         boolean countChanged = count != state.lastLineCount;
         for (int i = 0; i < count; i++) {
-            String renderedRaw = resolveLine(templates.get(i), shared, stats, kills, id);
+            String renderedRaw = renderedLines.get(i);
             if (countChanged || !Objects.equals(state.lastLines[i], renderedRaw)) {
                 state.lastLines[i] = renderedRaw;
                 Component component = renderedRaw.isEmpty()
@@ -404,36 +443,162 @@ public final class ScoreboardService {
     }
 
     private SharedSnapshot buildSharedSnapshot(PluginConfig cfg) {
+        LocalDateTime now = LocalDateTime.now();
         MatchPhase phase = matchEngine.phase();
+        String statusLabel;
         String status;
         if (phase == MatchPhase.PREPARING) {
-            status = "Preparing " + plugin.worldManager().standbyProgressPercent() + "%";
+            statusLabel = "Preparing:";
+            status = plugin.worldManager().standbyProgressPercent() + "%";
         } else if (phase == MatchPhase.LOBBY && matchEngine.lobbyCountdown() >= 0) {
-            status = matchEngine.lobbyCountdown() + "s";
+            statusLabel = "Starting in:";
+            status = formatCountdown(matchEngine.lobbyCountdown());
         } else {
+            statusLabel = "Status:";
             status = "Waiting";
         }
+        String phaseLabel = switch (phase) {
+            case GRACE -> "PvP in:";
+            case PVP -> "Border Shrink in:";
+            case MEETUP -> matchEngine.isWaitingForDeathmatch() ? "Deathmatch in:" : "Border Shrink:";
+            case DEATHMATCH -> "Deathmatch:";
+            case SCATTERING -> "Scattering:";
+            case ENDED -> "Match Ended:";
+            default -> phase.label() + ":";
+        };
         int teamSize = cfg.queue().teamSize();
-        String mode = teamSize <= 1 ? "Solo" : "To" + teamSize;
+        boolean teamMode = teamSize > 1;
+        String mode = teamMode ? "To" + teamSize : "Solo";
+
+        List<PlayerStats> topElo = statsStore.getCachedTop(StatsStore.LeaderboardCategory.ELO);
+        List<String> topEloRows = new ArrayList<>(3);
+        int limit = Math.min(3, topElo.size());
+        for (int i = 0; i < limit; i++) {
+            PlayerStats s = topElo.get(i);
+            String safeName = net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().escapeTags(s.lastKnownName());
+            topEloRows.add(" <dark_gray>•</dark_gray> <gray>" + safeName + ":</gray> <white>" + s.elo() + "</white>");
+        }
+        if (topEloRows.isEmpty()) {
+            topEloRows.add(" <dark_gray>•</dark_gray> <gray>No records yet</gray>");
+        }
+
+        List<TeamAliveEntry> aliveTeams = List.of();
+        if (teamMode && phase.isActiveMatch()) {
+            Map<Integer, TeamManager.MatchBadge> badgeByNum = new HashMap<>();
+            Map<Integer, Integer> aliveByNum = new HashMap<>();
+            for (UUID aliveId : matchEngine.alive()) {
+                teamManager.badgeOf(aliveId).ifPresent(badge -> {
+                    badgeByNum.putIfAbsent(badge.number(), badge);
+                    aliveByNum.merge(badge.number(), 1, Integer::sum);
+                });
+            }
+            List<TeamAliveEntry> entries = new ArrayList<>(aliveByNum.size());
+            for (var e : aliveByNum.entrySet()) {
+                entries.add(new TeamAliveEntry(badgeByNum.get(e.getKey()), e.getValue()));
+            }
+            entries.sort(Comparator.comparingInt(a -> a.badge().number()));
+            aliveTeams = entries;
+        }
+
         return new SharedSnapshot(
+            DATE_FMT.format(now),
+            CLOCK_FMT.format(now),
             String.valueOf(matchEngine.queue().size()),
             String.valueOf(cfg.queue().maxPlayers()),
+            statusLabel,
             status,
             mode,
             phase.label(),
+            phaseLabel,
             PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()),
             String.valueOf(matchEngine.alive().size()),
             String.valueOf(matchEngine.aliveTeamCount()),
             String.valueOf((int) Math.round(matchEngine.currentBorderRadius())),
             String.valueOf((int) Math.round(matchEngine.currentBorderDiameter())),
-            scenarioManager.formatActiveList()
+            scenarioManager.formatActiveList(),
+            teamMode,
+            topEloRows,
+            aliveTeams
         );
+    }
+
+    private List<String> buildTeamRows(SharedSnapshot shared, UUID viewerId) {
+        if (!shared.teamMode()) {
+            return List.of("<white>Players Alive:</white> <green>" + shared.alive() + "</green>");
+        }
+        List<TeamAliveEntry> entries = shared.aliveTeamEntries();
+        if (entries.isEmpty()) {
+            return List.of("<white>Teams Alive:</white> <green>0</green>");
+        }
+
+        TeamManager.MatchBadge ownBadge = teamManager.badgeOf(viewerId).orElse(null);
+        List<String> rows = new ArrayList<>(4);
+        List<TeamAliveEntry> others = new ArrayList<>(entries.size());
+
+        if (ownBadge != null) {
+            int ownAlive = 0;
+            for (TeamAliveEntry entry : entries) {
+                if (entry.badge().number() == ownBadge.number()) {
+                    ownAlive = entry.aliveCount();
+                } else {
+                    others.add(entry);
+                }
+            }
+            rows.add("<" + ownBadge.colorName() + ">⚑</" + ownBadge.colorName() + "> <white>"
+                + ownAlive + "</white> <dark_gray>(Your Team)</dark_gray>");
+        } else {
+            others.addAll(entries);
+        }
+
+        int maxOtherRows = ownBadge != null ? 3 : 4;
+        int perRow = 3;
+        int maxShown = maxOtherRows * perRow;
+        boolean truncated = others.size() > maxShown;
+        int showCount = truncated ? maxShown - 1 : others.size();
+
+        for (int i = 0; i < showCount; i += perRow) {
+            StringBuilder line = new StringBuilder(64);
+            int end = Math.min(showCount, i + perRow);
+            for (int j = i; j < end; j++) {
+                if (j > i) {
+                    line.append(" <dark_gray>|</dark_gray> ");
+                }
+                TeamAliveEntry t = others.get(j);
+                line.append('<').append(t.badge().colorName()).append(">⚑</").append(t.badge().colorName())
+                    .append("> <white>").append(t.aliveCount()).append("</white>");
+            }
+            if (truncated && end == showCount) {
+                int more = others.size() - showCount;
+                line.append(" <dark_gray>|</dark_gray> <gray>+").append(more).append("</gray>");
+            }
+            rows.add(line.toString());
+        }
+        return rows;
+    }
+
+    private static String formatCountdown(int seconds) {
+        if (seconds < 60) {
+            return seconds + "s";
+        }
+        int mins = seconds / 60;
+        int rem = seconds % 60;
+        if (rem == 0) {
+            return mins + (mins == 1 ? " minute" : " minutes");
+        }
+        return mins + "m " + rem + "s";
     }
 
     /**
      * Single-pass placeholder substitution avoiding per-player HashMap allocations and 16-pass String.replace scans.
      */
-    private String resolveLine(String template, SharedSnapshot shared, PlayerStats stats, int kills, UUID playerId) {
+    private String resolveLine(
+        String template,
+        SharedSnapshot shared,
+        PlayerStats stats,
+        int kills,
+        int teamKills,
+        UUID playerId
+    ) {
         int open = template.indexOf('{');
         if (open < 0) {
             return template;
@@ -448,11 +613,15 @@ public final class ScoreboardService {
             out.append(template, cursor, open);
             String key = template.substring(open + 1, close);
             String replacement = switch (key) {
+                case "date" -> shared.date();
+                case "clock" -> shared.clock();
                 case "queue" -> shared.queue();
                 case "max" -> shared.max();
+                case "status_label" -> shared.statusLabel();
                 case "status" -> shared.status();
                 case "mode" -> shared.mode();
                 case "phase" -> shared.phase();
+                case "phase_label" -> shared.phaseLabel();
                 case "time" -> shared.time();
                 case "alive" -> shared.alive();
                 case "alive_teams" -> shared.aliveTeams();
@@ -460,6 +629,10 @@ public final class ScoreboardService {
                 case "border_diameter" -> shared.borderDiameter();
                 case "scenarios" -> shared.scenarios();
                 case "kills" -> String.valueOf(kills);
+                case "team_kills" -> String.valueOf(teamKills);
+                case "stats_row" -> shared.teamMode()
+                    ? "<gray>⚔</gray> <white>" + kills + "</white> <dark_gray>|</dark_gray> <gold>⚑</gold> <white>" + teamKills + "</white> <dark_gray>|</dark_gray> <green>◆</green> <white>" + shared.alive() + "</white>"
+                    : "<gray>⚔</gray> <white>" + kills + "</white> <dark_gray>|</dark_gray> <aqua>★</aqua> <white>" + stats.elo() + "</white> <dark_gray>|</dark_gray> <green>◆</green> <white>" + shared.alive() + "</white>";
                 case "elo" -> String.valueOf(stats.elo());
                 case "wins" -> String.valueOf(stats.wins());
                 case "kdr" -> String.format("%.2f", stats.kdr());
