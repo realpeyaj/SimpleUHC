@@ -63,13 +63,31 @@ final class MatchSystemsTest {
     void combatLoggerExpiresDisconnectedPlayers() {
         CombatLogger logger = new CombatLogger();
         UUID a = UUID.randomUUID();
-        logger.markDisconnected(a, "Alex", 10);
+        long t0 = 1_000_000L;
+        assertEquals(10L, logger.markDisconnected(a, "Alex", 10, t0));
         assertTrue(logger.isDisconnected(a));
-        assertTrue(logger.drainExpired(System.currentTimeMillis()).isEmpty());
+        assertTrue(logger.drainExpired(t0).isEmpty());
 
-        var expired = logger.drainExpired(System.currentTimeMillis() + 15_000L);
+        var expired = logger.drainExpired(t0 + 15_000L);
         assertEquals(1, expired.size());
         assertEquals(a, expired.getFirst().uuid());
+        assertFalse(logger.isDisconnected(a));
+    }
+
+    @Test
+    void combatLoggerEnforcesCumulativeOfflineBudget() {
+        CombatLogger logger = new CombatLogger();
+        UUID a = UUID.randomUUID();
+        long t0 = 2_000_000L;
+        assertEquals(30L, logger.markDisconnected(a, "Steve", 30, t0));
+        assertTrue(logger.markReconnected(a, t0 + 20_000L));
+
+        // Second disconnect only gets the remaining 10s, not a fresh 30s
+        assertEquals(10L, logger.markDisconnected(a, "Steve", 30, t0 + 25_000L));
+        assertTrue(logger.markReconnected(a, t0 + 35_000L));
+
+        // Third disconnect has 0s budget remaining -> instant elimination
+        assertEquals(0L, logger.markDisconnected(a, "Steve", 30, t0 + 40_000L));
         assertFalse(logger.isDisconnected(a));
     }
 }

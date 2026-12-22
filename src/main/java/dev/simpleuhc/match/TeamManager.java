@@ -221,6 +221,10 @@ public final class TeamManager {
         return badgeVersion.get();
     }
 
+    public void bumpBadgeVersion() {
+        badgeVersion.incrementAndGet();
+    }
+
     public Optional<MatchBadge> badgeOf(UUID playerId) {
         return Optional.ofNullable(matchBadges.get(playerId));
     }

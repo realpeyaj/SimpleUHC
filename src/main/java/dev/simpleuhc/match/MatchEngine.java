@@ -17,11 +17,13 @@ import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -1195,35 +1197,169 @@ public final class MatchEngine {
         if (!alive.contains(id) || !phase.isActiveMatch()) {
             return;
         }
-        int grace = plugin.pluginConfig().match().reconnectGraceSeconds();
-        if (grace <= 0) {
-            eliminateOffline(id, player.getName());
+        PluginConfig cfg = plugin.pluginConfig();
+        long now = System.currentTimeMillis();
+        CombatTag tag = combatTags.get(id);
+        boolean combatTagged = tag != null && now <= tag.expiresAtMillis() && !tag.attackerId().equals(id);
+
+        // Combat-logging or disconnecting during Deathmatch causes instant elimination with full drops
+        if (combatTagged || phase == MatchPhase.DEATHMATCH) {
+            eliminateCombatLogger(player, combatTagged ? tag : null, cfg);
             return;
         }
-        combatLogger.markDisconnected(id, player.getName(), grace);
+
+        int grace = cfg.match().reconnectGraceSeconds();
+        long remainingSeconds = grace > 0 ? combatLogger.markDisconnected(id, player.getName(), grace, now) : 0L;
+        if (remainingSeconds <= 0L) {
+            eliminateCombatLogger(player, null, cfg);
+            return;
+        }
         broadcastMatch("match.disconnect-grace", Map.of(
             "player", player.getName(),
-            "seconds", String.valueOf(grace)
+            "seconds", String.valueOf(remainingSeconds)
         ));
+    }
+
+    private void eliminateCombatLogger(Player player, CombatTag activeTag, PluginConfig cfg) {
+        UUID id = player.getUniqueId();
+        if (!alive.remove(id)) {
+            return;
+        }
+        combatLogger.markReconnected(id);
+        combatTags.remove(id);
+
+        // PlayerQuitEvent runs on the player's owning region thread: drop loot + clear inventory before save
+        if (isMatchWorld(player.getWorld())) {
+            Location dropLoc = player.getLocation();
+            World world = dropLoc.getWorld();
+            for (ItemStack item : player.getInventory().getContents()) {
+                if (item != null && !item.getType().isAir()) {
+                    world.dropItemNaturally(dropLoc, item.clone());
+                }
+            }
+            if (cfg.rules().goldenHead().enabled()) {
+                ItemStack skull = new ItemStack(Material.PLAYER_HEAD);
+                if (skull.getItemMeta() instanceof SkullMeta meta) {
+                    meta.setOwningPlayer(player);
+                    skull.setItemMeta(meta);
+                }
+                world.dropItemNaturally(dropLoc, skull);
+            }
+            if (cfg.lobby().deathLightning()) {
+                world.strikeLightningEffect(dropLoc);
+            }
+            player.getInventory().clear();
+        }
+
+        if (activeTag != null) {
+            matchKills.merge(activeTag.attackerId(), 1, Integer::sum);
+            applyKillElo(activeTag.attackerId(), activeTag.attackerName(), id, player.getName(), cfg);
+            Player killerOnline = Bukkit.getPlayer(activeTag.attackerId());
+            if (killerOnline != null) {
+                plugin.sounds().play(killerOnline, SoundEffects.Cue.KILL);
+            }
+            broadcastMatch("match.combat-logged", Map.of(
+                "victim", player.getName(),
+                "killer", activeTag.attackerName(),
+                "alive", String.valueOf(alive.size())
+            ));
+        } else {
+            PlayerStats stats = statsStore.getCached(id, player.getName());
+            int newElo = Math.max(cfg.elo().minElo(), stats.elo() - (cfg.elo().kFactor() / 2));
+            statsStore.update(stats.withDeath(newElo));
+            statsStore.evict(id);
+            broadcastMatch("match.eliminated", Map.of(
+                "victim", player.getName(),
+                "alive", String.valueOf(alive.size())
+            ));
+        }
+        checkWinCondition();
     }
 
     public void handleReconnect(Player player) {
         UUID id = player.getUniqueId();
+        PluginConfig cfg = plugin.pluginConfig();
         if (combatLogger.markReconnected(id) && alive.contains(id) && phase.isActiveMatch()) {
             broadcastMatch("match.reconnected", Map.of("player", player.getName()));
+            teamManager.bumpBadgeVersion();
+            reconcileReconnectedParticipant(player, cfg);
             return;
         }
         if (phase == MatchPhase.LOBBY || !alive.contains(id)) {
-            if (!plugin.pluginConfig().lobby().teleportOnJoin()) {
-                return;
-            }
             player.getScheduler().runDelayed(plugin, task -> {
                 if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
                     return;
                 }
-                sendToLobby(player);
+                boolean outsideLobby = !worldManager.isLobbyWorld(player.getWorld(), cfg);
+                if (cfg.lobby().teleportOnJoin() || outsideLobby) {
+                    sendToLobby(player);
+                }
             }, null, 1L);
         }
+    }
+
+    /**
+     * Prevents reconnect exploits (login invincibility frames, dodging Deathmatch teleport,
+     * staying in evacuated Nether or Lobby, or logging back in outside a shrunk border).
+     */
+    private void reconcileReconnectedParticipant(Player player, PluginConfig cfg) {
+        player.getScheduler().runDelayed(plugin, task -> {
+            if (!alive.contains(player.getUniqueId()) || !phase.isActiveMatch()) {
+                return;
+            }
+            // Strip vanilla 3-second login invulnerability so players cannot relog-spam for immunity
+            player.setNoDamageTicks(0);
+
+            if (player.getGameMode() == GameMode.ADVENTURE) {
+                resetPlayerForMatch(player);
+            }
+
+            if (phase == MatchPhase.DEATHMATCH) {
+                if (deathmatchGlowApplied) {
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 20 * 600, 0, false, false, false));
+                }
+                if (deathmatchUsedCustomArena) {
+                    Location center = deathmatchArena.getArenaCenter(cfg);
+                    boolean needsTp = !deathmatchArena.isArenaWorld(player.getWorld(), cfg)
+                        || !player.getWorld().getWorldBorder().isInside(player.getLocation());
+                    if (needsTp && center != null) {
+                        Location raw = DeathmatchArena.scatterSpawns(
+                            center, 1, cfg.deathmatch().spawnRadius(), cfg.deathmatch().minSpawnDistance(), random
+                        ).getFirst();
+                        deathmatchArena.resolveArenaSpawn(raw, center).thenAccept(player::teleportAsync);
+                    }
+                    return;
+                }
+            }
+
+            MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+            if (worlds == null) {
+                return;
+            }
+            World overworld = worlds.overworld();
+            World currentWorld = player.getWorld();
+            boolean inEvacuatedNether = worlds.nether() != null
+                && currentWorld.getUID().equals(worlds.nether().getUID())
+                && (phase == MatchPhase.MEETUP || phase == MatchPhase.DEATHMATCH)
+                && cfg.worlds().evacuateNetherBeforeMeetup();
+            boolean inWrongWorld = !isMatchWorld(currentWorld) || inEvacuatedNether;
+
+            if (inWrongWorld) {
+                double safeDiameter = Math.max(60.0, currentBorderDiameter() * 0.6);
+                ScatterPlanner.Point2D pt = ScatterPlanner.generatePoints(1, safeDiameter, 16, 8, random).getFirst();
+                worldManager.resolveSafeSurface(overworld, pt.x(), pt.z()).thenAccept(player::teleportAsync);
+                return;
+            }
+
+            Location loc = player.getLocation();
+            if (!currentWorld.getWorldBorder().isInside(loc)) {
+                double safeRadius = Math.max(8.0, (currentWorld.getWorldBorder().getSize() / 2.0) - 8.0);
+                Location center = currentWorld.getWorldBorder().getCenter();
+                int clampedX = (int) Math.round(center.getX() + Math.max(-safeRadius, Math.min(safeRadius, loc.getX() - center.getX())));
+                int clampedZ = (int) Math.round(center.getZ() + Math.max(-safeRadius, Math.min(safeRadius, loc.getZ() - center.getZ())));
+                worldManager.resolveSafeSurface(currentWorld, clampedX, clampedZ).thenAccept(player::teleportAsync);
+            }
+        }, null, 1L);
     }
 
     private void eliminateOffline(UUID uuid, String name) {

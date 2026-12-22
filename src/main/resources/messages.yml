@@ -37,6 +37,7 @@ match:
   nether-evacuated: "<yellow>Nether closed. Players evacuated to the overworld.</yellow>"
   eliminated: "<red>{victim}</red> <gray>was eliminated.</gray> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
   eliminated-by: "<red>{victim}</red> <gray>was slain by</gray> <gold>{killer}</gold> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
+  combat-logged: "<red>{victim}</red> <gray>combat-logged against</gray> <gold>{killer}</gold> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"
   disconnect-grace: "<yellow>{player}</yellow> <gray>disconnected and has</gray> <gold>{seconds}s</gold> <gray>to reconnect.</gray>"
   reconnected: "<green>{player}</green> <gray>reconnected to the match.</gray>"
   winner-solo: "<gold><bold>{winner}</bold></gold> <green>won the UHC!</green> <dark_gray>(</dark_gray><yellow>{kills} kills</yellow><dark_gray>)</dark_gray>"
