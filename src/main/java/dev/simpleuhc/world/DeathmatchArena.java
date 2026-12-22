@@ -3,7 +3,9 @@ package dev.simpleuhc.world;
 import dev.simpleuhc.config.PluginConfig;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
@@ -159,18 +161,24 @@ public final class DeathmatchArena {
     }
 
     /**
-     * Generates evenly spaced ring coordinates around center for Deathmatch teleport.
+     * Generates randomized spaced scatter points within spawnRadius around center, facing inward.
      */
-    public static List<Location> ringSpawns(Location center, int count, double spawnRadius) {
+    public static List<Location> scatterSpawns(Location center, int count, double spawnRadius, double minDistance, java.util.Random random) {
         List<Location> spawns = new ArrayList<>(count);
         if (count <= 0 || center == null || center.getWorld() == null) {
             return spawns;
         }
-        double radius = Math.max(4.0, spawnRadius);
-        for (int i = 0; i < count; i++) {
-            double angle = (2.0 * Math.PI * i) / count;
-            double x = center.getX() + Math.cos(angle) * radius;
-            double z = center.getZ() + Math.sin(angle) * radius;
+        double radius = Math.max(6.0, spawnRadius);
+        List<ScatterPlanner.Point2D> offsets = ScatterPlanner.generatePoints(
+            count,
+            radius * 2.0,
+            2,
+            Math.max(4, (int) Math.round(minDistance)),
+            random
+        );
+        for (ScatterPlanner.Point2D pt : offsets) {
+            double x = center.getX() + pt.x();
+            double z = center.getZ() + pt.z();
             float yaw = (float) Math.toDegrees(Math.atan2(center.getZ() - z, center.getX() - x)) - 90.0f;
             spawns.add(new Location(center.getWorld(), x, center.getY(), z, yaw, 0.0f));
         }
@@ -178,10 +186,10 @@ public final class DeathmatchArena {
     }
 
     /**
-     * Adjusts a ring spawn inside its owning region so players never land inside arena terrain
-     * or floating over a drop, while staying beneath any arena roof.
+     * Resolves a safe standing Y inside the chunk's region, supporting uneven open-sky terrain
+     * (e.g. hills/valleys around Y=101) as well as enclosed/roofed arenas.
      */
-    public CompletableFuture<Location> resolveArenaSpawn(Location raw) {
+    public CompletableFuture<Location> resolveArenaSpawn(Location raw, Location fallbackCenter) {
         CompletableFuture<Location> future = new CompletableFuture<>();
         World world = raw.getWorld();
         if (world == null || !plugin.isEnabled()) {
@@ -190,35 +198,57 @@ public final class DeathmatchArena {
         }
         int bx = raw.getBlockX();
         int bz = raw.getBlockZ();
+        int centerY = fallbackCenter != null ? fallbackCenter.getBlockY() : raw.getBlockY();
         world.getChunkAtAsync(bx >> 4, bz >> 4, true).whenComplete((chunk, err) -> {
             if (err != null || !plugin.isEnabled()) {
                 future.complete(raw);
                 return;
             }
             Bukkit.getRegionScheduler().run(plugin, world, bx >> 4, bz >> 4, task -> {
-                int y = raw.getBlockY();
-                for (int up = 0; up < 10; up++) {
-                    if (world.getBlockAt(bx, y, bz).isPassable() && world.getBlockAt(bx, y + 1, bz).isPassable()) {
-                        break;
+                int highest = world.getHighestBlockYAt(bx, bz);
+                int y;
+                if (highest > world.getMinHeight() + 1 && Math.abs(highest - centerY) <= 32) {
+                    int surfaceY = highest;
+                    while (surfaceY > world.getMinHeight() + 1) {
+                        Material mat = world.getBlockAt(bx, surfaceY, bz).getType();
+                        if (mat.isAir() || Tag.LEAVES.isTagged(mat) || mat == Material.VINE) {
+                            surfaceY--;
+                        } else {
+                            break;
+                        }
                     }
-                    y++;
-                }
-                for (int down = 0; down < 10 && y > world.getMinHeight() + 1; down++) {
-                    if (!world.getBlockAt(bx, y - 1, bz).isPassable()) {
-                        break;
+                    Material surface = world.getBlockAt(bx, surfaceY, bz).getType();
+                    if (surface == Material.LAVA || surface == Material.MAGMA_BLOCK || surface == Material.CACTUS || surface.isAir()) {
+                        future.complete(fallbackCenter != null ? fallbackCenter.clone() : raw);
+                        return;
                     }
-                    y--;
+                    y = surfaceY + 1;
+                } else {
+                    y = centerY;
+                    for (int up = 0; up < 24; up++) {
+                        if (world.getBlockAt(bx, y, bz).isPassable() && world.getBlockAt(bx, y + 1, bz).isPassable()) {
+                            break;
+                        }
+                        y++;
+                    }
+                    for (int down = 0; down < 24 && y > world.getMinHeight() + 1; down++) {
+                        if (!world.getBlockAt(bx, y - 1, bz).isPassable()) {
+                            break;
+                        }
+                        y--;
+                    }
                 }
-                future.complete(new Location(world, raw.getX(), y, raw.getZ(), raw.getYaw(), 0.0f));
+                future.complete(new Location(world, bx + 0.5, y, bz + 0.5, raw.getYaw(), 0.0f));
             });
         });
         return future;
     }
 
     /**
-     * Configures the custom arena's border for Deathmatch and starts its smooth shrink.
+     * Configures the custom arena's border at initialDiameter; call {@link #startBorderShrink}
+     * once any pre-fight freeze finishes.
      */
-    public void configureBorderForDeathmatch(Location center, PluginConfig config) {
+    public void configureBorderForDeathmatch(Location center, PluginConfig config, boolean startShrinkNow) {
         World world = center.getWorld();
         if (world == null) {
             return;
@@ -231,7 +261,19 @@ public final class DeathmatchArena {
         border.setDamageAmount(config.border().damageAmount());
         border.setWarningDistance(config.border().warningDistance());
         border.setWarningTimeTicks(config.border().warningTime() * 20);
-        border.changeSize(
+        if (startShrinkNow && config.deathmatch().shrinkDurationSeconds() > 0) {
+            border.changeSize(
+                config.deathmatch().finalDiameter(),
+                config.deathmatch().shrinkDurationSeconds() * 20L
+            );
+        }
+    }
+
+    public void startBorderShrink(Location center, PluginConfig config) {
+        if (center == null || center.getWorld() == null || config.deathmatch().shrinkDurationSeconds() <= 0) {
+            return;
+        }
+        center.getWorld().getWorldBorder().changeSize(
             config.deathmatch().finalDiameter(),
             config.deathmatch().shrinkDurationSeconds() * 20L
         );

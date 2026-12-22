@@ -300,9 +300,11 @@ public final class MatchListener implements Listener {
         }
 
         PluginConfig cfg = plugin.pluginConfig();
-        if (matchEngine.phase() == MatchPhase.GRACE || matchEngine.phase() == MatchPhase.SCATTERING) {
+        if (matchEngine.phase() == MatchPhase.GRACE || matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.isDeathmatchFrozen()) {
             event.setCancelled(true);
-            plugin.messages().send(attacker, "match.pvp-blocked");
+            if (matchEngine.phase() == MatchPhase.GRACE) {
+                plugin.messages().send(attacker, "match.pvp-blocked");
+            }
             return;
         }
 
@@ -343,7 +345,7 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onScatterFreeze(PlayerMoveEvent event) {
-        if (matchEngine.phase() != MatchPhase.SCATTERING) {
+        if (matchEngine.phase() != MatchPhase.SCATTERING && !matchEngine.isDeathmatchFrozen()) {
             return;
         }
         if (!matchEngine.isAlive(event.getPlayer().getUniqueId())) {
@@ -428,7 +430,8 @@ public final class MatchListener implements Listener {
             event.setCancelled(true);
             return;
         }
-        if (matchEngine.phase() == MatchPhase.SCATTERING && matchEngine.isAlive(player.getUniqueId())) {
+        if ((matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.isDeathmatchFrozen())
+            && matchEngine.isAlive(player.getUniqueId())) {
             event.setCancelled(true);
             return;
         }
@@ -482,8 +485,14 @@ public final class MatchListener implements Listener {
             return;
         }
         if (isProtectedLobbyAction(player, block.getWorld(), cfg)
-            || (matchEngine.phase() == MatchPhase.SCATTERING && matchEngine.isAlive(player.getUniqueId()))) {
+            || ((matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.isDeathmatchFrozen())
+                && matchEngine.isAlive(player.getUniqueId()))) {
             event.setCancelled(true);
+            return;
+        }
+        if (exceedsDeathmatchBuildHeight(player, block, cfg)) {
+            event.setCancelled(true);
+            plugin.messages().send(player, "match.deathmatch-height-limit");
             return;
         }
         if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
@@ -503,8 +512,14 @@ public final class MatchListener implements Listener {
         Player player = event.getPlayer();
         Block target = event.getBlock();
         PluginConfig cfg = plugin.pluginConfig();
-        if (isProtectedLobbyAction(player, target.getWorld(), cfg)) {
+        if (isProtectedLobbyAction(player, target.getWorld(), cfg)
+            || (matchEngine.isDeathmatchFrozen() && matchEngine.isAlive(player.getUniqueId()))) {
             event.setCancelled(true);
+            return;
+        }
+        if (exceedsDeathmatchBuildHeight(player, target, cfg)) {
+            event.setCancelled(true);
+            plugin.messages().send(player, "match.deathmatch-height-limit");
             return;
         }
         if (deathmatchArena.isArenaWorld(target.getWorld(), cfg)) {
@@ -642,6 +657,22 @@ public final class MatchListener implements Listener {
                 event.setCancelled(true);
             }
         }
+    }
+
+    private boolean exceedsDeathmatchBuildHeight(Player player, Block block, PluginConfig cfg) {
+        if (matchEngine.phase() != MatchPhase.DEATHMATCH) {
+            return false;
+        }
+        int limitAbove = cfg.deathmatch().maxBuildHeightAboveCenter();
+        if (limitAbove <= 0 || !matchEngine.isMatchWorld(block.getWorld())) {
+            return false;
+        }
+        if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+            return false;
+        }
+        Location center = matchEngine.activeBorderCenter();
+        int baseY = center != null ? center.getBlockY() : 64;
+        return block.getY() > baseY + limitAbove;
     }
 
     private boolean isGraceIpvpHazard(Player actor, Location loc) {

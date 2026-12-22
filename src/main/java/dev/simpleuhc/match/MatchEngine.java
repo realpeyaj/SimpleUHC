@@ -21,6 +21,8 @@ import org.bukkit.WorldBorder;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -73,6 +75,8 @@ public final class MatchEngine {
     private volatile long phaseRemainingSeconds = 0L;
     private volatile long graceElapsedSeconds = 0L;
     private volatile long deathmatchElapsedSeconds = 0L;
+    private volatile int deathmatchFreezeSeconds = 0;
+    private volatile boolean deathmatchGlowApplied = false;
     private volatile boolean finalHealApplied = false;
     private volatile boolean soloTestMatch = false;
     private volatile long scatterImmunityUntilMillis = 0L;
@@ -148,8 +152,12 @@ public final class MatchEngine {
         return combatLogger.isDisconnected(uuid);
     }
 
+    public boolean isDeathmatchFrozen() {
+        return phase == MatchPhase.DEATHMATCH && deathmatchFreezeSeconds > 0;
+    }
+
     public boolean isScatterProtected() {
-        return phase == MatchPhase.SCATTERING || System.currentTimeMillis() < scatterImmunityUntilMillis;
+        return phase == MatchPhase.SCATTERING || isDeathmatchFrozen() || System.currentTimeMillis() < scatterImmunityUntilMillis;
     }
 
     public boolean isMatchWorld(World world) {
@@ -771,6 +779,17 @@ public final class MatchEngine {
             return;
         }
 
+        // Auto-trigger Deathmatch countdown early when player count drops to triggerAtPlayers
+        if (cfg.deathmatch().enabled() && !soloTestMatch) {
+            int trigger = cfg.deathmatch().triggerAtPlayers();
+            if (trigger > 0 && alive.size() <= trigger && alive.size() > 1) {
+                waitingForDeathmatch = true;
+                phaseRemainingSeconds = Math.min(30L, cfg.deathmatch().delayAfterBorderSeconds());
+                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
+                return;
+            }
+        }
+
         List<PluginConfig.BorderStage> stages = cfg.border().stages();
         if (borderStageIndex >= stages.size()) {
             return;
@@ -810,33 +829,46 @@ public final class MatchEngine {
         phase = MatchPhase.DEATHMATCH;
         waitingForDeathmatch = false;
         borderPaused = false;
+        deathmatchElapsedSeconds = 0L;
+        deathmatchGlowApplied = false;
         PluginConfig.Deathmatch dm = cfg.deathmatch();
 
         List<UUID> survivors = new ArrayList<>(alive);
+        List<List<UUID>> groups = teamManager.buildMatchGroups(survivors, cfg.queue().teamSize());
         boolean useCustom = deathmatchArena.isCustomArenaConfigured(cfg);
         deathmatchUsedCustomArena = useCustom;
 
+        deathmatchFreezeSeconds = dm.freezeSeconds();
+        boolean startShrinkNow = deathmatchFreezeSeconds <= 0 && dm.shrinkDurationSeconds() > 0;
         borderStartDiameter = dm.initialDiameter();
-        borderTargetDiameter = dm.finalDiameter();
+        borderTargetDiameter = dm.shrinkDurationSeconds() > 0 ? dm.finalDiameter() : dm.initialDiameter();
         displayedBorderDiameter = dm.initialDiameter();
+        borderPaused = !startShrinkNow;
         borderLerpStartMillis = System.currentTimeMillis();
-        borderLerpDurationMillis = dm.shrinkDurationSeconds() * 1000L;
+        borderLerpDurationMillis = startShrinkNow ? dm.shrinkDurationSeconds() * 1000L : 0L;
         phaseRemainingSeconds = dm.shrinkDurationSeconds();
-        scatterImmunityUntilMillis = System.currentTimeMillis() + 3_000L;
+        scatterImmunityUntilMillis = System.currentTimeMillis() + (deathmatchFreezeSeconds * 1000L) + 1_500L;
 
         if (useCustom) {
             Location center = deathmatchArena.getArenaCenter(cfg);
             deathmatchArena.clearTracking();
-            deathmatchArena.configureBorderForDeathmatch(center, cfg);
+            deathmatchArena.configureBorderForDeathmatch(center, cfg, startShrinkNow);
 
-            List<Location> spawns = DeathmatchArena.ringSpawns(center, Math.max(1, survivors.size()), dm.spawnRadius());
-            for (int i = 0; i < survivors.size(); i++) {
-                Player p = Bukkit.getPlayer(survivors.get(i));
-                if (p != null && p.isOnline()) {
-                    deathmatchArena.resolveArenaSpawn(spawns.get(i)).thenAccept(p::teleportAsync);
-                }
+            List<Location> spawns = DeathmatchArena.scatterSpawns(
+                center, Math.max(1, groups.size()), dm.spawnRadius(), dm.minSpawnDistance(), random
+            );
+            for (int i = 0; i < groups.size(); i++) {
+                List<UUID> group = groups.get(i);
+                deathmatchArena.resolveArenaSpawn(spawns.get(i), center).thenAccept(safe -> {
+                    for (UUID memberId : group) {
+                        Player p = Bukkit.getPlayer(memberId);
+                        if (p != null && p.isOnline()) {
+                            p.teleportAsync(safe);
+                        }
+                    }
+                });
             }
-            Location specLoc = center.clone().add(0.0, 10.0, 0.0);
+            Location specLoc = center.clone().add(0.0, 12.0, 0.0);
             for (UUID specId : spectators) {
                 Player s = Bukkit.getPlayer(specId);
                 if (s != null && s.isOnline()) {
@@ -848,24 +880,30 @@ public final class MatchEngine {
             WorldBorder border = overworld.getWorldBorder();
             border.setCenter(0.0, 0.0);
             border.setSize(dm.initialDiameter());
-            border.changeSize(dm.finalDiameter(), dm.shrinkDurationSeconds() * 20L);
+            if (startShrinkNow) {
+                border.changeSize(dm.finalDiameter(), dm.shrinkDurationSeconds() * 20L);
+            }
 
             Location origin = new Location(overworld, 0.5, 64.0, 0.5);
-            List<Location> ring = DeathmatchArena.ringSpawns(origin, Math.max(1, survivors.size()), dm.spawnRadius());
-            for (int i = 0; i < survivors.size(); i++) {
-                Player p = Bukkit.getPlayer(survivors.get(i));
-                if (p == null || !p.isOnline()) {
-                    continue;
-                }
-                Location target = ring.get(i);
+            List<Location> spawns = DeathmatchArena.scatterSpawns(
+                origin, Math.max(1, groups.size()), dm.spawnRadius(), dm.minSpawnDistance(), random
+            );
+            for (int i = 0; i < groups.size(); i++) {
+                List<UUID> group = groups.get(i);
+                Location target = spawns.get(i);
                 worldManager.resolveSafeSurface(overworld, target.getBlockX(), target.getBlockZ())
                     .thenAccept(safe -> {
                         safe.setYaw(target.getYaw());
-                        p.teleportAsync(safe);
+                        for (UUID memberId : group) {
+                            Player p = Bukkit.getPlayer(memberId);
+                            if (p != null && p.isOnline()) {
+                                p.teleportAsync(safe);
+                            }
+                        }
                     });
             }
             worldManager.resolveSafeSurface(overworld, 0, 0).thenAccept(safe -> {
-                Location specLoc = safe.clone().add(0.0, 10.0, 0.0);
+                Location specLoc = safe.clone().add(0.0, 12.0, 0.0);
                 for (UUID specId : spectators) {
                     Player s = Bukkit.getPlayer(specId);
                     if (s != null && s.isOnline()) {
@@ -875,23 +913,73 @@ public final class MatchEngine {
             });
         }
 
+        if (deathmatchFreezeSeconds <= 0) {
+            announceDeathmatchFight(dm);
+        } else {
+            showMatchTitle("<dark_red><bold>DEATHMATCH</bold></dark_red>", "<yellow>Fight in " + deathmatchFreezeSeconds + "s...</yellow>");
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.COUNTDOWN, 0.9f);
+        }
+    }
+
+    private void announceDeathmatchFight(PluginConfig.Deathmatch dm) {
         broadcastMatch("match.deathmatch-started", Map.of(
             "radius", String.valueOf((int) Math.round(dm.finalDiameter() / 2.0))
         ));
-        showMatchTitle("<dark_red><bold>DEATHMATCH</bold></dark_red>", "<gray>Border shrinking to</gray> <red>±" + Math.round(dm.finalDiameter() / 2.0) + "</red>");
+        showMatchTitle("<dark_red><bold>FIGHT!</bold></dark_red>", "<gray>Border shrinking to</gray> <red>±" + Math.round(dm.finalDiameter() / 2.0) + "</red>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.DEATHMATCH);
     }
 
     private void tickDeathmatch() {
+        PluginConfig cfg = plugin.pluginConfig();
+        PluginConfig.Deathmatch dm = cfg.deathmatch();
+
+        if (deathmatchFreezeSeconds > 0) {
+            deathmatchFreezeSeconds--;
+            if (deathmatchFreezeSeconds > 0) {
+                showMatchTitle("<dark_red><bold>DEATHMATCH</bold></dark_red>", "<yellow>Fight in " + deathmatchFreezeSeconds + "s...</yellow>");
+                float pitch = 0.85f + ((6 - Math.min(5, deathmatchFreezeSeconds)) * 0.12f);
+                plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.COUNTDOWN, pitch);
+                return;
+            }
+            // Freeze finished: unlock PvP and begin smooth arena border shrink
+            if (dm.shrinkDurationSeconds() > 0) {
+                borderPaused = false;
+                borderLerpStartMillis = System.currentTimeMillis();
+                borderLerpDurationMillis = dm.shrinkDurationSeconds() * 1000L;
+                if (deathmatchUsedCustomArena) {
+                    deathmatchArena.startBorderShrink(deathmatchArena.getArenaCenter(cfg), cfg);
+                } else if (matchWorlds != null) {
+                    matchWorlds.overworld().getWorldBorder().changeSize(dm.finalDiameter(), dm.shrinkDurationSeconds() * 20L);
+                }
+            }
+            announceDeathmatchFight(dm);
+            return;
+        }
+
         deathmatchElapsedSeconds++;
         if (deathmatchUsedCustomArena && deathmatchElapsedSeconds % 5 == 0) {
-            deathmatchArena.flushRecoveryAsync(plugin.pluginConfig());
+            deathmatchArena.flushRecoveryAsync(cfg);
         }
         if (phaseRemainingSeconds > 0) {
             phaseRemainingSeconds--;
         } else {
             displayedBorderDiameter = borderTargetDiameter;
             borderPaused = true;
+            if (dm.glowAtFinalBorder() && !deathmatchGlowApplied) {
+                deathmatchGlowApplied = true;
+                applyDeathmatchGlow();
+                broadcastMatch("match.deathmatch-glowing", Map.of());
+            }
+        }
+    }
+
+    private void applyDeathmatchGlow() {
+        PotionEffect glow = new PotionEffect(PotionEffectType.GLOWING, 20 * 600, 0, false, false, false);
+        for (UUID id : alive) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null && p.isOnline()) {
+                p.getScheduler().run(plugin, task -> p.addPotionEffect(glow), null);
+            }
         }
     }
 
@@ -1241,6 +1329,8 @@ public final class MatchEngine {
         phaseRemainingSeconds = 0L;
         graceElapsedSeconds = 0L;
         deathmatchElapsedSeconds = 0L;
+        deathmatchFreezeSeconds = 0;
+        deathmatchGlowApplied = false;
         finalHealApplied = false;
         soloTestMatch = false;
         scatterImmunityUntilMillis = 0L;
