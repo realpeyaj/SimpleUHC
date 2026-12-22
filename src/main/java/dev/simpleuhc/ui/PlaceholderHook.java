@@ -83,6 +83,7 @@ public final class PlaceholderHook extends PlaceholderExpansion {
             );
             case "time" -> PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds());
             case "alive" -> String.valueOf(matchEngine.alive().size());
+            case "alive_teams" -> String.valueOf(matchEngine.aliveTeamCount());
             case "queue" -> String.valueOf(matchEngine.queue().size());
             case "max" -> String.valueOf(plugin.pluginConfig().queue().maxPlayers());
             case "border", "border_radius" -> String.valueOf((int) Math.round(matchEngine.currentBorderRadius()));

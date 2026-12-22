@@ -132,6 +132,7 @@ public record PluginConfig(
         boolean bowHitHealthFeedback,
         boolean allowSpectators,
         boolean spectatorTeammatesOnly,
+        boolean spectatorReconnect,
         GoldenHead goldenHead
     ) {}
 
@@ -144,6 +145,7 @@ public record PluginConfig(
         boolean teleportOnJoin,
         boolean resetPlayerOnJoin,
         boolean isolateMatchChat,
+        boolean isolateSpectatorChat,
         boolean titlesEnabled,
         boolean deathLightning
     ) {}
@@ -401,6 +403,7 @@ public record PluginConfig(
             cfg.getBoolean("rules.bow-hit-health-feedback", true),
             cfg.getBoolean("rules.allow-spectators", true),
             cfg.getBoolean("rules.spectator-teammates-only", false),
+            cfg.getBoolean("rules.spectator-reconnect", true),
             goldenHead
         );
 
@@ -415,6 +418,7 @@ public record PluginConfig(
             cfg.getBoolean("lobby.teleport-on-join", true),
             cfg.getBoolean("lobby.reset-player-on-join", true),
             cfg.getBoolean("chat.isolate-match-chat", true),
+            cfg.getBoolean("chat.isolate-spectator-chat", true),
             cfg.getBoolean("titles.enabled", true),
             cfg.getBoolean("titles.death-lightning", true)
         );

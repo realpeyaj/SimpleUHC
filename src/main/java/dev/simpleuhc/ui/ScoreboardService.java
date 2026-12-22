@@ -59,6 +59,7 @@ public final class ScoreboardService {
         String phase,
         String time,
         String alive,
+        String aliveTeams,
         String borderRadius,
         String borderDiameter,
         String scenarios
@@ -367,6 +368,7 @@ public final class ScoreboardService {
             phase.label(),
             PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()),
             String.valueOf(matchEngine.alive().size()),
+            String.valueOf(matchEngine.aliveTeamCount()),
             String.valueOf((int) Math.round(matchEngine.currentBorderRadius())),
             String.valueOf((int) Math.round(matchEngine.currentBorderDiameter())),
             scenarioManager.formatActiveList()
@@ -398,6 +400,7 @@ public final class ScoreboardService {
                 case "phase" -> shared.phase();
                 case "time" -> shared.time();
                 case "alive" -> shared.alive();
+                case "alive_teams" -> shared.aliveTeams();
                 case "border_radius" -> shared.borderRadius();
                 case "border_diameter" -> shared.borderDiameter();
                 case "scenarios" -> shared.scenarios();

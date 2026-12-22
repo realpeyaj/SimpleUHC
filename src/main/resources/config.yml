@@ -114,6 +114,8 @@ rules:
   bow-hit-health-feedback: true
   allow-spectators: true
   spectator-teammates-only: false
+  # Allow eliminated players to rejoin directly as spectators while the match is still running
+  spectator-reconnect: true
   golden-head:
     enabled: true
     # true = killing a player drops an edible, stackable Golden Head directly (recommended)
@@ -145,6 +147,8 @@ titles:
 
 chat:
   isolate-match-chat: true
+  # Dead spectators only chat with other spectators and staff (prevents ghosting alive players)
+  isolate-spectator-chat: true
 
 staff:
   ore-alerts:

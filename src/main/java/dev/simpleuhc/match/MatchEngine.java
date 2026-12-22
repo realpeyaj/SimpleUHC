@@ -62,6 +62,7 @@ public final class MatchEngine {
     private final Set<UUID> queue = ConcurrentHashMap.newKeySet();
     private final Set<UUID> alive = ConcurrentHashMap.newKeySet();
     private final Set<UUID> spectators = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> eliminatedThisMatch = ConcurrentHashMap.newKeySet();
     private final Set<UUID> pendingLobbyReturn = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> matchKills = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> displayedHealth = new ConcurrentHashMap<>();
@@ -147,6 +148,23 @@ public final class MatchEngine {
 
     public Set<UUID> alive() {
         return Collections.unmodifiableSet(alive);
+    }
+
+    public int aliveTeamCount() {
+        if (plugin.pluginConfig().queue().teamSize() <= 1) {
+            return alive.size();
+        }
+        Set<TeamManager.UhcTeam> teams = new HashSet<>();
+        int soloCount = 0;
+        for (UUID id : alive) {
+            var opt = teamManager.teamOf(id);
+            if (opt.isPresent()) {
+                teams.add(opt.get());
+            } else {
+                soloCount++;
+            }
+        }
+        return teams.size() + soloCount;
     }
 
     public boolean isAlive(UUID uuid) {
@@ -1152,6 +1170,7 @@ public final class MatchEngine {
         if (!alive.remove(victimId)) {
             return;
         }
+        eliminatedThisMatch.add(victimId);
         displayedHealth.remove(victimId);
         deathLocations.put(victimId, victim.getLocation().clone());
         combatLogger.markReconnected(victimId);
@@ -1209,6 +1228,7 @@ public final class MatchEngine {
         UUID id = player.getUniqueId();
         queueCooldowns.remove(id);
         pendingLobbyReturn.remove(id);
+        spectators.remove(id);
         removeFromQueueQuietly(id);
         if (!alive.contains(id) || !phase.isActiveMatch()) {
             return;
@@ -1241,6 +1261,7 @@ public final class MatchEngine {
         if (!alive.remove(id)) {
             return;
         }
+        eliminatedThisMatch.add(id);
         displayedHealth.remove(id);
         combatLogger.markReconnected(id);
         combatTags.remove(id);
@@ -1307,6 +1328,12 @@ public final class MatchEngine {
             reconcileReconnectedParticipant(player, cfg);
             return;
         }
+        if (phase.isActiveMatch() && phase != MatchPhase.SCATTERING
+            && cfg.rules().allowSpectators() && cfg.rules().spectatorReconnect()
+            && !alive.contains(id) && eliminatedThisMatch.contains(id)) {
+            rejoinAsSpectator(player, cfg);
+            return;
+        }
         if (phase == MatchPhase.LOBBY || !alive.contains(id)) {
             player.getScheduler().runDelayed(plugin, task -> {
                 if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
@@ -1318,6 +1345,44 @@ public final class MatchEngine {
                 }
             }, null, 1L);
         }
+    }
+
+    private void rejoinAsSpectator(Player player, PluginConfig cfg) {
+        UUID id = player.getUniqueId();
+        spectators.add(id);
+        player.getScheduler().runDelayed(plugin, task -> {
+            if (!phase.isActiveMatch() || alive.contains(id)) {
+                return;
+            }
+            if (isMatchWorld(player.getWorld())) {
+                makeSpectator(player);
+                plugin.messages().send(player, "match.spectating-joined");
+                return;
+            }
+            if (isCustomDeathmatchActive()) {
+                Location center = deathmatchArena.getArenaCenter(cfg);
+                if (center != null) {
+                    player.teleportAsync(center.clone().add(0, 10, 0)).thenAccept(ok -> {
+                        if (Boolean.TRUE.equals(ok)) {
+                            makeSpectator(player);
+                            plugin.messages().send(player, "match.spectating-joined");
+                        }
+                    });
+                    return;
+                }
+            }
+            MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+            if (worlds != null) {
+                worldManager.resolveSafeSurface(worlds.overworld(), 0, 0).thenAccept(loc ->
+                    player.teleportAsync(loc.clone().add(0, 12, 0)).thenAccept(ok -> {
+                        if (Boolean.TRUE.equals(ok)) {
+                            makeSpectator(player);
+                            plugin.messages().send(player, "match.spectating-joined");
+                        }
+                    })
+                );
+            }
+        }, null, 1L);
     }
 
     /**
@@ -1388,6 +1453,7 @@ public final class MatchEngine {
         if (!alive.remove(uuid)) {
             return;
         }
+        eliminatedThisMatch.add(uuid);
         displayedHealth.remove(uuid);
         PluginConfig cfg = plugin.pluginConfig();
         PlayerStats stats = statsStore.getCached(uuid, name);
@@ -1573,6 +1639,7 @@ public final class MatchEngine {
         }
         alive.clear();
         spectators.clear();
+        eliminatedThisMatch.clear();
         matchKills.clear();
         displayedHealth.clear();
         participantNames.clear();

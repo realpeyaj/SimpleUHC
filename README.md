@@ -42,7 +42,7 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 | Command | Permission | Description |
 | :--- | :--- | :--- |
 | `/uhc join` / `leave` / `toggle` | — | Join, leave/forfeit, or toggle queue |
-| `/uhc spectate` | — | Spectate the active match |
+| `/uhc spectate` / `tp` | — | Spectate the active match or open the spectator teleport menu |
 | `/uhc scenarios [toggle <name>]` | `simpleuhc.host` (toggle) | List or toggle scenarios |
 | `/uhc start [force]` / `stop` / `skip` | `simpleuhc.host` | Start, stop, or advance match phase |
 | `/uhc size <350x350\|500x500\|750x750> [pregen]` | `simpleuhc.host` | Set UHC world radius (`±blocks`) and pre-gen radius |
@@ -62,7 +62,7 @@ Enabled by default (toggleable via config or `/uhc scenarios toggle`):
 
 ## Placeholders (PlaceholderAPI)
 
-`%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
+`%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_alive_teams%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
 
 ### Custom Deathmatch Arena
 

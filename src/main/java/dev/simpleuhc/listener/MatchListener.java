@@ -12,6 +12,7 @@ import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.ui.SpectatorMenu;
 import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.SupplyCrateManager;
@@ -47,7 +48,9 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
@@ -60,6 +63,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -85,6 +89,7 @@ public final class MatchListener implements Listener {
     private final StatsStore statsStore;
     private final ScoreboardService scoreboardService;
     private final MatchHudService matchHudService;
+    private final SpectatorMenu spectatorMenu;
 
     public MatchListener(
         SimpleUHC plugin,
@@ -97,7 +102,8 @@ public final class MatchListener implements Listener {
         StaffManager staffManager,
         StatsStore statsStore,
         ScoreboardService scoreboardService,
-        MatchHudService matchHudService
+        MatchHudService matchHudService,
+        SpectatorMenu spectatorMenu
     ) {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
@@ -110,6 +116,7 @@ public final class MatchListener implements Listener {
         this.statsStore = statsStore;
         this.scoreboardService = scoreboardService;
         this.matchHudService = matchHudService;
+        this.spectatorMenu = spectatorMenu;
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -423,6 +430,33 @@ public final class MatchListener implements Listener {
             && !teamManager.areTeammates(spectator.getUniqueId(), target.getUniqueId())) {
             event.setCancelled(true);
             plugin.messages().send(spectator, "match.spectator-teammates-only");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onSpectatorMenuClick(InventoryClickEvent event) {
+        if (!(event.getInventory().getHolder() instanceof SpectatorMenu.Holder)) {
+            return;
+        }
+        event.setCancelled(true);
+        if (event.getWhoClicked() instanceof Player spectator && event.getRawSlot() < event.getInventory().getSize()) {
+            spectatorMenu.handleClick(spectator, event.getCurrentItem());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onSpectatorMenuDrag(InventoryDragEvent event) {
+        if (event.getInventory().getHolder() instanceof SpectatorMenu.Holder) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onSpectatorSwapShortcut(PlayerSwapHandItemsEvent event) {
+        Player player = event.getPlayer();
+        if (player.getGameMode() == GameMode.SPECTATOR && matchEngine.isSpectator(player.getUniqueId())) {
+            event.setCancelled(true);
+            spectatorMenu.open(player);
         }
     }
 
@@ -834,7 +868,26 @@ public final class MatchListener implements Listener {
             }
         }
 
-        if (plugin.pluginConfig().lobby().isolateMatchChat()) {
+        PluginConfig.Lobby lobbyCfg = plugin.pluginConfig().lobby();
+        if (lobbyCfg.isolateSpectatorChat()
+            && matchEngine.isSpectator(senderId)
+            && !sender.hasPermission("simpleuhc.staff")) {
+            event.setCancelled(true);
+            String plain = PlainTextComponentSerializer.plainText().serialize(event.message());
+            var formatted = plugin.messages().parse(plugin.messages().raw("match.spectator-chat-format"), Map.of(
+                "player", sender.getName(),
+                "message", plain
+            ));
+            for (Player recipient : Bukkit.getOnlinePlayers()) {
+                if (matchEngine.isSpectator(recipient.getUniqueId()) || recipient.hasPermission("simpleuhc.staff")) {
+                    recipient.sendMessage(formatted);
+                }
+            }
+            Bukkit.getConsoleSender().sendMessage(formatted);
+            return;
+        }
+
+        if (lobbyCfg.isolateMatchChat()) {
             boolean senderInMatch = matchEngine.isParticipantOrSpectator(senderId);
             event.viewers().removeIf(viewer -> {
                 if (!(viewer instanceof Player recipient)) {

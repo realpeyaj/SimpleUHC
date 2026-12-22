@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "start", "stop", "skip", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "tp", "start", "stop", "skip", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
     );
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
     private static final List<String> DM_SIZE_PRESETS = List.of("60x60", "80x80", "100x100", "120x120");
@@ -88,7 +88,22 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     msg.send(sender, "general.players-only");
                     return true;
                 }
-                matchEngine.joinAsSpectator(player);
+                if (matchEngine.isSpectator(player.getUniqueId())) {
+                    plugin.spectatorMenu().open(player);
+                } else {
+                    matchEngine.joinAsSpectator(player);
+                }
+            }
+            case "tp" -> {
+                if (!(sender instanceof Player player)) {
+                    msg.send(sender, "general.players-only");
+                    return true;
+                }
+                if (!matchEngine.isSpectator(player.getUniqueId()) && !player.hasPermission("simpleuhc.staff")) {
+                    msg.send(player, "general.no-permission");
+                    return true;
+                }
+                plugin.spectatorMenu().open(player);
             }
             case "start" -> handleStart(sender, args, msg);
             case "stop" -> {

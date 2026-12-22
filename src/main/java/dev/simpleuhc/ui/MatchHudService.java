@@ -148,6 +148,7 @@ public final class MatchHudService {
             "phase", matchEngine.phase().label(),
             "time", PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()),
             "alive", String.valueOf(matchEngine.alive().size()),
+            "alive_teams", String.valueOf(matchEngine.aliveTeamCount()),
             "border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius())),
             "scenarios", scenarioManager.formatActiveList()
         );
@@ -263,6 +264,7 @@ public final class MatchHudService {
                 clampSpectatorToBorder(player);
                 sendActionBar(player, cache, substitute(abCfg.spectatorFormat(), Map.of(
                     "alive", String.valueOf(matchEngine.alive().size()),
+                    "alive_teams", String.valueOf(matchEngine.aliveTeamCount()),
                     "border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius()))
                 )));
                 return;

@@ -20,6 +20,7 @@ import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.PlaceholderHook;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.ui.SpectatorMenu;
 import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.SupplyCrateManager;
@@ -45,6 +46,7 @@ public final class SimpleUHC extends JavaPlugin {
     private MatchEngine matchEngine;
     private ScoreboardService scoreboardService;
     private MatchHudService matchHudService;
+    private SpectatorMenu spectatorMenu;
     private SoundEffects soundEffects;
     private PlaceholderHook placeholderHook;
 
@@ -75,11 +77,12 @@ public final class SimpleUHC extends JavaPlugin {
         this.matchEngine = new MatchEngine(this, worldManager, deathmatchArena, supplyCrateManager, teamManager, scenarioManager, combatLogger, statsStore);
         this.scoreboardService = new ScoreboardService(this, matchEngine, teamManager, scenarioManager, statsStore);
         this.matchHudService = new MatchHudService(this, matchEngine, teamManager, scenarioManager, staffManager);
+        this.spectatorMenu = new SpectatorMenu(this, matchEngine, teamManager);
 
         var pm = Bukkit.getPluginManager();
         pm.registerEvents(new MatchListener(
             this, matchEngine, worldManager, deathmatchArena, supplyCrateManager, teamManager,
-            goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService
+            goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu
         ), this);
         pm.registerEvents(new ScenarioListener(matchEngine, scenarioManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
@@ -187,6 +190,10 @@ public final class SimpleUHC extends JavaPlugin {
 
     public GoldenHeadRecipe goldenHeadRecipe() {
         return goldenHeadRecipe;
+    }
+
+    public SpectatorMenu spectatorMenu() {
+        return spectatorMenu;
     }
 
     private void mergeMissingConfigDefaults() {
