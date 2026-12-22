@@ -244,7 +244,7 @@ public final class MatchHudService {
         int sig = visibilityEpoch.get() * 131
             + Bukkit.getOnlinePlayers().size() * 997
             + matchEngine.alive().size() * 31
-            + matchEngine.matchAudience().size() * 17
+            + matchEngine.spectatorCount() * 17
             + staffManager.vanishedCount() * 7
             + (staffManager.isInStaffMode(viewerId) ? 3 : 2);
         if (sig == cache.lastVisSignature && ++cache.visResyncCounter < 30) {

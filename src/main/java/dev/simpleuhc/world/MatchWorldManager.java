@@ -2,6 +2,7 @@ package dev.simpleuhc.world;
 
 import dev.simpleuhc.config.PluginConfig;
 import io.canvasmc.canvas.WorldUnloadResult;
+import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRules;
@@ -393,12 +394,14 @@ public final class MatchWorldManager {
                     .environment(World.Environment.NORMAL)
                     .type(WorldType.NORMAL)
                     .generateStructures(true)
+                    .keepSpawnLoaded(TriState.FALSE)
                     .seed(seed)
             );
             if (overworld == null) {
                 handle.future.completeExceptionally(new IllegalStateException("Canvas createWorld returned null for " + baseName));
                 return;
             }
+            overworld.setAutoSave(false);
             handle.overworld.set(overworld);
             if (handle.cancelled.get() || !plugin.isEnabled()) {
                 unloadHandleWorlds(handle);
@@ -457,6 +460,7 @@ public final class MatchWorldManager {
                     WorldCreator.name(baseName + "_nether")
                         .environment(World.Environment.NETHER)
                         .generateStructures(true)
+                        .keepSpawnLoaded(TriState.FALSE)
                         .seed(seed)
                 );
                 if (nether != null) {
@@ -490,109 +494,129 @@ public final class MatchWorldManager {
         double borderRadius = config.border().initialDiameter() / 2.0;
         int ring = (int) Math.max(120, Math.min(borderRadius - 80, borderRadius * 0.55));
         int diag = (int) Math.round(ring * 0.7071);
-        int[][] samples = {
-            {0, 0},
+        int[][] outerSamples = {
             {ring, 0}, {-ring, 0}, {0, ring}, {0, -ring},
             {diag, diag}, {-diag, diag}, {diag, -diag}, {-diag, -diag}
         };
 
-        AtomicBoolean centerRejected = new AtomicBoolean(false);
-        AtomicReference<String> centerBiomeKey = new AtomicReference<>("unknown");
-        AtomicInteger waterCount = new AtomicInteger(0);
-        Set<String> landBiomes = ConcurrentHashMap.newKeySet();
+        int totalSamples = 1 + outerSamples.length;
         int pregenRadius = config.worlds().pregenRadiusBlocks();
         List<String> rejectedPatterns = config.worlds().rejectedCenterBiomes();
-
-        CompletableFuture<?>[] biomeTasks = new CompletableFuture<?>[samples.length];
-        for (int i = 0; i < samples.length; i++) {
-            final int idx = i;
-            final int sx = samples[i][0];
-            final int sz = samples[i][1];
-            final int cx = sx >> 4;
-            final int cz = sz >> 4;
-            CompletableFuture<Void> pointFuture = new CompletableFuture<>();
-            biomeTasks[i] = pointFuture;
-            overworld.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
-                if (err != null) {
-                    pointFuture.completeExceptionally(err);
-                    return;
-                }
-                if (handle.cancelled.get() || !plugin.isEnabled()) {
-                    pointFuture.complete(null);
-                    return;
-                }
-                Bukkit.getRegionScheduler().run(plugin, overworld, cx, cz, regionTask -> {
-                    try {
-                        int y = overworld.getHighestBlockYAt(sx, sz);
-                        Biome biome = overworld.getBiome(sx, y, sz);
-                        String key = biome.key().value().toLowerCase(Locale.ROOT);
-                        boolean water = isRejectedBiome(biome, rejectedPatterns);
-                        if (idx == 0) {
-                            centerBiomeKey.set(key);
-                            centerRejected.set(water);
-                        }
-                        if (water) {
-                            waterCount.incrementAndGet();
-                        } else {
-                            landBiomes.add(key);
-                        }
-                        if (Math.abs(sx) > pregenRadius || Math.abs(sz) > pregenRadius) {
-                            overworld.unloadChunkRequest(cx, cz);
-                        }
-                        pointFuture.complete(null);
-                    } catch (Throwable t) {
-                        pointFuture.completeExceptionally(t);
-                    }
-                });
-            });
-        }
-
         CompletableFuture<SeedValidationReport> result = new CompletableFuture<>();
-        CompletableFuture.allOf(biomeTasks).whenComplete((ignored, err) -> {
-            if (err != null) {
-                result.completeExceptionally(err);
+
+        // Stage 1: check (0, 0) alone first so ocean/river center seeds fail fast without loading 8 outer chunks
+        overworld.getChunkAtAsync(0, 0, true).whenComplete((centerChunk, centerErr) -> {
+            if (centerErr != null) {
+                result.completeExceptionally(centerErr);
                 return;
             }
             if (handle.cancelled.get() || !plugin.isEnabled()) {
                 result.complete(new SeedValidationReport(false, "cancelled"));
                 return;
             }
-            int landPoints = samples.length - waterCount.get();
-            if (centerRejected.get()) {
-                result.complete(new SeedValidationReport(false, "center biome=" + centerBiomeKey.get()));
-                return;
-            }
-            if (waterCount.get() > config.worlds().maxWaterSamples()) {
-                result.complete(new SeedValidationReport(false,
-                    "too much water (land=" + landPoints + "/" + samples.length + ", biomes=" + landBiomes.size() + ")"));
-                return;
-            }
-            if (landBiomes.size() < config.worlds().minDistinctBiomes()) {
-                result.complete(new SeedValidationReport(false,
-                    "low biome diversity (land=" + landPoints + "/" + samples.length + ", biomes=" + landBiomes.size() + ")"));
-                return;
-            }
+            Bukkit.getRegionScheduler().run(plugin, overworld, 0, 0, centerTask -> {
+                String centerKey;
+                boolean centerWater;
+                try {
+                    int cy = overworld.getHighestBlockYAt(0, 0);
+                    Biome centerBiome = overworld.getBiome(0, cy, 0);
+                    centerKey = centerBiome.key().value().toLowerCase(Locale.ROOT);
+                    centerWater = isRejectedBiome(centerBiome, rejectedPatterns);
+                } catch (Throwable t) {
+                    result.completeExceptionally(t);
+                    return;
+                }
+                if (centerWater) {
+                    result.complete(new SeedValidationReport(false, "center biome=" + centerKey));
+                    return;
+                }
 
-            int minVillages = config.worlds().minVillages();
-            int minBonus = config.worlds().minBonusStructures();
-            if ((minVillages <= 0 && minBonus <= 0) || structureLocatorUnsupported.get()) {
-                result.complete(new SeedValidationReport(true,
-                    "land=" + landPoints + "/" + samples.length + ", biomes=" + landBiomes.size()));
-                return;
-            }
+                // Stage 2: sample 8 outer ring points in parallel
+                AtomicInteger waterCount = new AtomicInteger(0);
+                Set<String> landBiomes = ConcurrentHashMap.newKeySet();
+                landBiomes.add(centerKey);
 
-            double usableRadius = Math.max(128.0, borderRadius - 48.0);
-            int q = (int) Math.max(160.0, Math.min(usableRadius - 100.0, usableRadius * 0.52));
-            int[][] quadrants = {{q, q}, {-q, q}, {q, -q}, {-q, -q}};
-            int searchChunks = Math.max(12, Math.min(24, (int) Math.ceil(usableRadius / 28.0)));
+                CompletableFuture<?>[] biomeTasks = new CompletableFuture<?>[outerSamples.length];
+                for (int i = 0; i < outerSamples.length; i++) {
+                    final int sx = outerSamples[i][0];
+                    final int sz = outerSamples[i][1];
+                    final int cx = sx >> 4;
+                    final int cz = sz >> 4;
+                    CompletableFuture<Void> pointFuture = new CompletableFuture<>();
+                    biomeTasks[i] = pointFuture;
+                    overworld.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
+                        if (err != null) {
+                            pointFuture.completeExceptionally(err);
+                            return;
+                        }
+                        if (handle.cancelled.get() || !plugin.isEnabled()) {
+                            pointFuture.complete(null);
+                            return;
+                        }
+                        Bukkit.getRegionScheduler().run(plugin, overworld, cx, cz, regionTask -> {
+                            try {
+                                int y = overworld.getHighestBlockYAt(sx, sz);
+                                Biome biome = overworld.getBiome(sx, y, sz);
+                                String key = biome.key().value().toLowerCase(Locale.ROOT);
+                                if (isRejectedBiome(biome, rejectedPatterns)) {
+                                    waterCount.incrementAndGet();
+                                } else {
+                                    landBiomes.add(key);
+                                }
+                                if (Math.abs(sx) > pregenRadius || Math.abs(sz) > pregenRadius) {
+                                    overworld.unloadChunkRequest(cx, cz);
+                                }
+                                pointFuture.complete(null);
+                            } catch (Throwable t) {
+                                pointFuture.completeExceptionally(t);
+                            }
+                        });
+                    });
+                }
 
-            Set<String> foundVillages = new HashSet<>();
-            Set<String> foundBonus = new HashSet<>();
-            scanStructureQuadrant(
-                overworld, quadrants, 0, searchChunks, usableRadius,
-                minVillages, minBonus, landPoints, samples.length, landBiomes.size(),
-                foundVillages, foundBonus, handle, result
-            );
+                CompletableFuture.allOf(biomeTasks).whenComplete((ignored, err) -> {
+                    if (err != null) {
+                        result.completeExceptionally(err);
+                        return;
+                    }
+                    if (handle.cancelled.get() || !plugin.isEnabled()) {
+                        result.complete(new SeedValidationReport(false, "cancelled"));
+                        return;
+                    }
+                    int landPoints = totalSamples - waterCount.get();
+                    if (waterCount.get() > config.worlds().maxWaterSamples()) {
+                        result.complete(new SeedValidationReport(false,
+                            "too much water (land=" + landPoints + "/" + totalSamples + ", biomes=" + landBiomes.size() + ")"));
+                        return;
+                    }
+                    if (landBiomes.size() < config.worlds().minDistinctBiomes()) {
+                        result.complete(new SeedValidationReport(false,
+                            "low biome diversity (land=" + landPoints + "/" + totalSamples + ", biomes=" + landBiomes.size() + ")"));
+                        return;
+                    }
+
+                    int minVillages = config.worlds().minVillages();
+                    int minBonus = config.worlds().minBonusStructures();
+                    if ((minVillages <= 0 && minBonus <= 0) || structureLocatorUnsupported.get()) {
+                        result.complete(new SeedValidationReport(true,
+                            "land=" + landPoints + "/" + totalSamples + ", biomes=" + landBiomes.size()));
+                        return;
+                    }
+
+                    double usableRadius = Math.max(128.0, borderRadius - 48.0);
+                    int q = (int) Math.max(160.0, Math.min(usableRadius - 100.0, usableRadius * 0.52));
+                    int[][] quadrants = {{q, q}, {-q, q}, {q, -q}, {-q, -q}};
+                    int searchChunks = Math.max(12, Math.min(24, (int) Math.ceil(usableRadius / 28.0)));
+
+                    Set<String> foundVillages = new HashSet<>();
+                    Set<String> foundBonus = new HashSet<>();
+                    scanStructureQuadrant(
+                        overworld, quadrants, 0, searchChunks, usableRadius,
+                        minVillages, minBonus, landPoints, totalSamples, landBiomes.size(),
+                        foundVillages, foundBonus, handle, result
+                    );
+                });
+            });
         });
         return result;
     }

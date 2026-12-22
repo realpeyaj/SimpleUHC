@@ -2105,6 +2105,10 @@ public final class MatchEngine {
         }
     }
 
+    public int spectatorCount() {
+        return spectators.size();
+    }
+
     public Set<UUID> matchAudience() {
         Set<UUID> recipients = new HashSet<>(alive.size() + spectators.size());
         recipients.addAll(alive);
