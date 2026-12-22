@@ -6,6 +6,9 @@ import dev.simpleuhc.match.GoldenHeadRecipe;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -15,11 +18,16 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.BlockDisplay;
+import org.bukkit.entity.Display;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionType;
+import org.bukkit.util.Transformation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.io.File;
 import java.io.IOException;
@@ -32,6 +40,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 
 /**
@@ -128,8 +137,8 @@ public final class SupplyCrateManager {
     }
 
     /**
-     * Spawns a beacon-lit supply crate at a surface coordinate inside its owning region.
-     * Returns the resolved chest location once placed.
+     * Animates a supply crate falling from the sky (BlockDisplay + trail particles) and materializes
+     * the beacon-lit chest on touchdown. Completes with the resolved chest location upon landing.
      */
     public CompletableFuture<Location> spawnCrateAt(World world, int x, int z, boolean inDeathmatchArena, int referenceY) {
         CompletableFuture<Location> future = new CompletableFuture<>();
@@ -150,11 +159,82 @@ public final class SupplyCrateManager {
                     future.complete(null);
                     return;
                 }
-                Location chestLoc = placeBeaconCrate(world, x, groundY, z, inDeathmatchArena);
-                future.complete(chestLoc);
+                animateSkyDrop(world, x, groundY, z, inDeathmatchArena, future);
             });
         });
         return future;
+    }
+
+    private void animateSkyDrop(
+        World world,
+        int x,
+        int groundY,
+        int z,
+        boolean inDeathmatchArena,
+        CompletableFuture<Location> future
+    ) {
+        int chestY = groundY + 1;
+        float dropHeight = 28.0f;
+        int dropTicks = 30;
+        Location anchor = new Location(world, x, chestY, z);
+
+        BlockDisplay display = world.spawn(anchor, BlockDisplay.class, bd -> {
+            bd.setBlock(Material.CHEST.createBlockData());
+            bd.setBrightness(new Display.Brightness(15, 15));
+            bd.setViewRange(3.0f);
+            bd.setTransformation(new Transformation(
+                new Vector3f(0f, dropHeight, 0f),
+                new Quaternionf(),
+                new Vector3f(1f, 1f, 1f),
+                new Quaternionf()
+            ));
+        });
+
+        // Kick off smooth client-side 60fps glide on the next tick so clients receive the high start position first
+        Bukkit.getRegionScheduler().runDelayed(plugin, world, x >> 4, z >> 4, t -> {
+            if (display.isValid()) {
+                display.setInterpolationDelay(0);
+                display.setInterpolationDuration(dropTicks);
+                display.setTransformation(new Transformation(
+                    new Vector3f(0f, 0f, 0f),
+                    new Quaternionf(),
+                    new Vector3f(1f, 1f, 1f),
+                    new Quaternionf()
+                ));
+            }
+        }, 1L);
+
+        AtomicInteger step = new AtomicInteger(0);
+        int totalSteps = dropTicks / 2;
+        Bukkit.getRegionScheduler().runAtFixedRate(plugin, world, x >> 4, z >> 4, task -> {
+            if (!plugin.isEnabled() || !display.isValid()) {
+                if (display.isValid()) {
+                    display.remove();
+                }
+                task.cancel();
+                if (!future.isDone()) {
+                    future.complete(null);
+                }
+                return;
+            }
+            int current = step.incrementAndGet();
+            double progress = Math.min(1.0, (double) current / totalSteps);
+            double curY = chestY + 0.5 + (dropHeight * (1.0 - progress));
+            Location trailLoc = new Location(world, x + 0.5, curY, z + 0.5);
+            world.spawnParticle(Particle.CLOUD, trailLoc, 3, 0.25, 0.15, 0.25, 0.01);
+            world.spawnParticle(Particle.END_ROD, trailLoc, 2, 0.2, 0.2, 0.2, 0.01);
+
+            if (current >= totalSteps) {
+                task.cancel();
+                display.remove();
+                Location chestLoc = placeBeaconCrate(world, x, groundY, z, inDeathmatchArena);
+                world.spawnParticle(Particle.CLOUD, chestLoc, 24, 0.9, 0.35, 0.9, 0.06);
+                world.spawnParticle(Particle.FIREWORK, chestLoc.clone().add(0, 0.5, 0), 16, 0.4, 0.8, 0.4, 0.08);
+                world.playSound(chestLoc, Sound.BLOCK_ANVIL_LAND, SoundCategory.BLOCKS, 0.65f, 0.85f);
+                world.playSound(chestLoc, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.BLOCKS, 0.85f, 1.15f);
+                future.complete(chestLoc);
+            }
+        }, 2L, 2L);
     }
 
     private int resolveGroundY(World world, int x, int z, boolean inDeathmatchArena, int referenceY) {
@@ -215,9 +295,7 @@ public final class SupplyCrateManager {
             Block above = world.getBlockAt(x, y, z);
             Material mat = above.getType();
             if (Tag.LEAVES.isTagged(mat) || mat == Material.VINE || Tag.LOGS.isTagged(mat)) {
-                if (inDeathmatchArena) {
-                    deathmatchArena.recordOriginal(above, above.getBlockData(), false);
-                }
+                recordCrateBlock(crate, above, inDeathmatchArena);
                 above.setType(Material.AIR, false);
             }
         }
@@ -385,24 +463,28 @@ public final class SupplyCrateManager {
         if (world == null || !plugin.isEnabled()) {
             return;
         }
-        int cx = crate.chestPos.x() >> 4;
-        int cz = crate.chestPos.z() >> 4;
-        Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
-            for (CratePos pos : crate.structureBlocks) {
-                Block b = world.getBlockAt(pos.x(), pos.y(), pos.z());
-                if (!Bukkit.isOwnedByCurrentRegion(b.getLocation())) {
-                    continue;
-                }
-                if (crate.inDeathmatchArena) {
+        // Group by chunk so every modified block (even across chunk boundaries) restores its exact original BlockData
+        Map<Long, List<CratePos>> byChunk = new HashMap<>();
+        for (CratePos pos : crate.structureBlocks) {
+            long key = (((long) (pos.x() >> 4)) << 32) ^ ((pos.z() >> 4) & 0xFFFFFFFFL);
+            byChunk.computeIfAbsent(key, k -> new ArrayList<>()).add(pos);
+        }
+        for (var entry : byChunk.entrySet()) {
+            int cx = (int) (entry.getKey() >> 32);
+            int cz = (int) entry.getKey().longValue();
+            List<CratePos> list = entry.getValue();
+            Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
+                for (CratePos pos : list) {
+                    Block b = world.getBlockAt(pos.x(), pos.y(), pos.z());
                     BlockData orig = crate.restoreData.get(pos);
                     if (orig != null) {
                         b.setBlockData(orig, false);
+                    } else {
+                        b.setType(Material.AIR, false);
                     }
-                } else {
-                    b.setType(Material.AIR, false);
                 }
-            }
-        });
+            });
+        }
     }
 
     public void clearAll() {
