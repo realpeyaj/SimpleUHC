@@ -1,4 +1,4 @@
-prefix: "<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> "
+prefix: "<red><bold>UHC ROYALE</bold></red> <dark_gray>│</dark_gray> "
 
 general:
   no-permission: "<red>You do not have permission to do that.</red>"

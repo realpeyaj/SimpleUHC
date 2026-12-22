@@ -187,7 +187,7 @@ tablist:
   enabled: true
   arena-only: true
   update-interval-ticks: 20
-  header: "\n<yellow><bold>UHC ROYALE</bold></yellow> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
+  header: "\n<red><bold>UHC ROYALE</bold></red> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"
   footer: "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"
   player-format: "{tag}<{name_color}>{name}</{name_color}>"
 
@@ -207,7 +207,7 @@ scoreboard:
   show-in-lobby-idle: false
   update-interval-ticks: 20
   hide-numbers: true
-  title: "<yellow><bold>UHC ROYALE</bold></yellow>"
+  title: "<red><bold>UHC ROYALE</bold></red>"
   lobby-lines:
     - "<gray>{date}</gray> <dark_gray>{clock} PH</dark_gray>"
     - ""
@@ -219,7 +219,7 @@ scoreboard:
     - "<white>Top ELO</white>"
     - "{top_elo_rows}"
     - ""
-    - "<yellow>ip: mc-uhc.peyaj.lol</yellow>"
+    - "<red>ip: mc-uhc.peyaj.lol</red>"
   match-lines:
     - "<gray>{date}</gray> <dark_gray>{clock} PH</dark_gray>"
     - ""
@@ -232,7 +232,7 @@ scoreboard:
     - "{stats_row}"
     - "<white>Border:</white> <green>±{border_radius}</green>"
     - ""
-    - "<yellow>ip: mc-uhc.peyaj.lol</yellow>"
+    - "<red>ip: mc-uhc.peyaj.lol</red>"
 
 sounds:
   enabled: true

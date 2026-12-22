@@ -803,7 +803,7 @@ public final class MatchEngine {
         scatterImmunityUntilMillis = System.currentTimeMillis() + 5_000L;
         finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() >= cfg.match().graceSeconds();
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
-        showMatchTitle("<yellow><bold>UHC ROYALE</bold></yellow>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
+        showMatchTitle("<red><bold>UHC ROYALE</bold></red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
         if (!soloTestMatch) {
             String mode = cfg.queue().teamSize() <= 1 ? "Solo" : "To" + cfg.queue().teamSize();

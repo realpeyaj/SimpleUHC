@@ -521,7 +521,7 @@ public record PluginConfig(
             cfg.getBoolean("tablist.enabled", true),
             cfg.getBoolean("tablist.arena-only", true),
             Math.max(5L, cfg.getLong("tablist.update-interval-ticks", 20L)),
-            cfg.getString("tablist.header", "\n<yellow><bold>UHC ROYALE</bold></yellow> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"),
+            cfg.getString("tablist.header", "\n<red><bold>UHC ROYALE</bold></red> <dark_gray>│</dark_gray> <white>{phase}</white>\n<gray>{scenarios}</gray>\n"),
             cfg.getString("tablist.footer", "\n<green>◆ {alive} Alive</green> <dark_gray>│</dark_gray> <red>⛨ ±{border_radius}</red> <dark_gray>│</dark_gray> <yellow>⏱ {time}</yellow>\n"),
             cfg.getString("tablist.player-format", "{tag}<{name_color}>{name}</{name_color}>")
         );
@@ -542,7 +542,7 @@ public record PluginConfig(
             cfg.getBoolean("scoreboard.show-in-lobby-idle", false),
             Math.max(5L, cfg.getLong("scoreboard.update-interval-ticks", 20L)),
             cfg.getBoolean("scoreboard.hide-numbers", true),
-            cfg.getString("scoreboard.title", "<yellow><bold>UHC ROYALE</bold></yellow>"),
+            cfg.getString("scoreboard.title", "<red><bold>UHC ROYALE</bold></red>"),
             List.copyOf(cfg.getStringList("scoreboard.lobby-lines")),
             List.copyOf(cfg.getStringList("scoreboard.match-lines"))
         );
