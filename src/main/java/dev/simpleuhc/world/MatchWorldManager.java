@@ -2,7 +2,6 @@ package dev.simpleuhc.world;
 
 import dev.simpleuhc.config.PluginConfig;
 import io.canvasmc.canvas.WorldUnloadResult;
-import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRules;
@@ -394,7 +393,6 @@ public final class MatchWorldManager {
                     .environment(World.Environment.NORMAL)
                     .type(WorldType.NORMAL)
                     .generateStructures(true)
-                    .keepSpawnLoaded(TriState.FALSE)
                     .seed(seed)
             );
             if (overworld == null) {
@@ -460,7 +458,6 @@ public final class MatchWorldManager {
                     WorldCreator.name(baseName + "_nether")
                         .environment(World.Environment.NETHER)
                         .generateStructures(true)
-                        .keepSpawnLoaded(TriState.FALSE)
                         .seed(seed)
                 );
                 if (nether != null) {
