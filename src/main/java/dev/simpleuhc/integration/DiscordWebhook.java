@@ -7,6 +7,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Logger;
 
 /**
@@ -15,7 +17,13 @@ import java.util.logging.Logger;
  */
 public final class DiscordWebhook {
 
-    private static final int BRAND_COLOR_DARK_RED = 0x8B0000;
+    public record WinnerMember(String name, int kills, boolean alive) {}
+
+    public record TopKiller(String name, int kills) {}
+
+    private record EmbedField(String name, String value, boolean inline) {}
+
+    private static final int BRAND_COLOR_RED = 0xDC2626;
     private static final int VICTORY_COLOR_GOLD = 0xD4AF37;
 
     private final Logger logger;
@@ -32,26 +40,83 @@ public final class DiscordWebhook {
         if (!cfg.announceStart() || !isConfigured(cfg)) {
             return;
         }
-        String desc = "**Mode:** " + mode
-            + "\\n**Players:** " + players
-            + "\\n**Border:** ±" + borderRadius
-            + "\\n**Scenarios:** " + scenarios;
-        sendEmbed(cfg.webhookUrl(), "UHC ROYALE Match Started", desc, BRAND_COLOR_DARK_RED);
+        List<EmbedField> fields = List.of(
+            new EmbedField("Mode", mode, true),
+            new EmbedField("Players", String.valueOf(players), true),
+            new EmbedField("Border", "±" + borderRadius, true),
+            new EmbedField("Scenarios", scenarios == null || scenarios.isBlank() ? "Vanilla" : scenarios, false)
+        );
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Started", null, fields, "mc-uhc.peyaj.lol", BRAND_COLOR_RED);
     }
 
-    public void announceMatchEnd(PluginConfig.Discord cfg, String mode, String winner, int winnerKills, int players, long durationSeconds) {
+    public void announceMatchEnd(
+        PluginConfig.Discord cfg,
+        String mode,
+        String winnerLabel,
+        int totalWinnerKills,
+        int players,
+        long durationSeconds,
+        List<WinnerMember> winningMembers,
+        List<TopKiller> topKillers
+    ) {
         if (!cfg.announceEnd() || !isConfigured(cfg)) {
             return;
         }
-        String desc = "**Winner:** " + winner
-            + (winnerKills > 0 ? " (" + winnerKills + " kills)" : "")
-            + "\\n**Mode:** " + mode
-            + "\\n**Players:** " + players
-            + "\\n**Duration:** " + PluginConfig.formatDuration(durationSeconds);
-        sendEmbed(cfg.webhookUrl(), "UHC ROYALE Match Finished", desc, VICTORY_COLOR_GOLD);
+        boolean teamWin = winningMembers != null && winningMembers.size() > 1;
+        List<EmbedField> fields = new ArrayList<>();
+
+        String description;
+        if ("Draw".equalsIgnoreCase(winnerLabel)) {
+            description = "Match ended in a **Draw** with no survivors.";
+        } else if (teamWin) {
+            description = "**Winning Team:** " + winnerLabel;
+            StringBuilder roster = new StringBuilder();
+            for (int i = 0; i < winningMembers.size(); i++) {
+                WinnerMember m = winningMembers.get(i);
+                if (i > 0) {
+                    roster.append('\n');
+                }
+                roster.append("• **").append(m.name()).append("** — ")
+                    .append(m.kills()).append(m.kills() == 1 ? " kill" : " kills")
+                    .append(m.alive() ? " *(Alive)*" : " *(Eliminated)*");
+            }
+            fields.add(new EmbedField("Winners", roster.toString(), false));
+        } else if (winningMembers != null && winningMembers.size() == 1) {
+            WinnerMember solo = winningMembers.getFirst();
+            description = "**Winner:** **" + solo.name() + "**";
+        } else {
+            description = "**Winner:** **" + winnerLabel + "**";
+        }
+
+        fields.add(new EmbedField("Mode", mode, true));
+        fields.add(new EmbedField(teamWin ? "Team Kills" : "Winner Kills", String.valueOf(totalWinnerKills), true));
+        fields.add(new EmbedField("Players", String.valueOf(players), true));
+        fields.add(new EmbedField("Duration", PluginConfig.formatDuration(durationSeconds), true));
+
+        if (topKillers != null && !topKillers.isEmpty()) {
+            StringBuilder top = new StringBuilder();
+            for (int i = 0; i < topKillers.size(); i++) {
+                TopKiller tk = topKillers.get(i);
+                if (i > 0) {
+                    top.append('\n');
+                }
+                top.append(i + 1).append(". **").append(tk.name()).append("** — ")
+                    .append(tk.kills()).append(tk.kills() == 1 ? " kill" : " kills");
+            }
+            fields.add(new EmbedField("Top Killers", top.toString(), false));
+        }
+
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Results", description, fields, "stats.peyaj.lol", VICTORY_COLOR_GOLD);
     }
 
-    private void sendEmbed(String url, String title, String description, int color) {
+    private void sendEmbed(
+        String url,
+        String title,
+        String description,
+        List<EmbedField> fields,
+        String footer,
+        int color
+    ) {
         URI uri;
         try {
             uri = URI.create(url.trim());
@@ -63,15 +128,35 @@ public final class DiscordWebhook {
             return;
         }
 
-        String payload = "{\"embeds\":[{\"title\":\"" + escapeJson(title)
-            + "\",\"description\":\"" + escapeJsonPreservingNewlines(description)
-            + "\",\"color\":" + color + "}]}";
+        StringBuilder payload = new StringBuilder(512);
+        payload.append("{\"embeds\":[{\"title\":\"").append(escapeJson(title)).append('"');
+        if (description != null && !description.isBlank()) {
+            payload.append(",\"description\":\"").append(escapeJson(description)).append('"');
+        }
+        payload.append(",\"color\":").append(color);
+        if (fields != null && !fields.isEmpty()) {
+            payload.append(",\"fields\":[");
+            for (int i = 0; i < fields.size(); i++) {
+                EmbedField f = fields.get(i);
+                if (i > 0) {
+                    payload.append(',');
+                }
+                payload.append("{\"name\":\"").append(escapeJson(f.name()))
+                    .append("\",\"value\":\"").append(escapeJson(f.value()))
+                    .append("\",\"inline\":").append(f.inline()).append('}');
+            }
+            payload.append(']');
+        }
+        if (footer != null && !footer.isBlank()) {
+            payload.append(",\"footer\":{\"text\":\"").append(escapeJson(footer)).append("\"}");
+        }
+        payload.append("}]}");
 
         HttpRequest request = HttpRequest.newBuilder(uri)
             .timeout(Duration.ofSeconds(8))
             .header("Content-Type", "application/json")
             .header("User-Agent", "SimpleUHC/1.0")
-            .POST(HttpRequest.BodyPublishers.ofString(payload))
+            .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
             .build();
 
         client.sendAsync(request, HttpResponse.BodyHandlers.discarding())
@@ -109,19 +194,6 @@ public final class DiscordWebhook {
                     }
                 }
             }
-        }
-        return sb.toString();
-    }
-
-    private static String escapeJsonPreservingNewlines(String raw) {
-        // Split on already-encoded \n separators so user/winner names are safely escaped
-        String[] lines = raw.split("\\\\n", -1);
-        StringBuilder sb = new StringBuilder(raw.length() + 16);
-        for (int i = 0; i < lines.length; i++) {
-            if (i > 0) {
-                sb.append("\\n");
-            }
-            sb.append(escapeJson(lines[i]));
         }
         return sb.toString();
     }

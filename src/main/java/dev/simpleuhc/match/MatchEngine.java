@@ -1714,7 +1714,7 @@ public final class MatchEngine {
         PluginConfig cfg = plugin.pluginConfig();
         if (alive.isEmpty()) {
             broadcastMatch("match.draw", Map.of());
-            recordCompletedMatch(cfg, "Draw", 0);
+            recordCompletedMatch(cfg, "Draw", "Draw", 0, List.of());
             enterEndedPhase(cfg);
             return;
         }
@@ -1731,7 +1731,10 @@ public final class MatchEngine {
                 ));
                 showMatchTitle("<gold><bold>VICTORY</bold></gold>", "<white>" + winnerName + "</white> <gray>won the UHC</gray>");
                 plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
-                recordCompletedMatch(cfg, winnerName, winnerKills);
+                List<DiscordWebhook.WinnerMember> members = List.of(
+                    new DiscordWebhook.WinnerMember(winnerName, winnerKills, true)
+                );
+                recordCompletedMatch(cfg, winnerName, winnerName, winnerKills, members);
                 enterEndedPhase(cfg);
             }
             return;
@@ -1744,21 +1747,66 @@ public final class MatchEngine {
         refreshAliveTeamCount();
         healthVersion.incrementAndGet();
         if (remainingTeams.size() <= 1 && !soloTestMatch) {
-            String teamName = remainingTeams.isEmpty() ? "Survivors" : remainingTeams.iterator().next().name();
-            int teamKills = 0;
-            for (UUID id : alive) {
-                teamKills += killsOf(id);
-                awardWin(id, participantNames.getOrDefault(id, "Winner"), cfg);
+            TeamManager.UhcTeam winningTeam = remainingTeams.isEmpty() ? null : remainingTeams.iterator().next();
+            UUID anyAlive = alive.iterator().next();
+            String badgeLabel = teamManager.badgeOf(anyAlive)
+                .map(b -> "Team #" + b.number())
+                .orElse(winningTeam != null ? winningTeam.name() : "Survivors");
+            String teamLabel = (winningTeam != null && !winningTeam.name().matches("Team\\d+x*"))
+                ? winningTeam.name() + " (" + badgeLabel + ")"
+                : badgeLabel;
+
+            Set<UUID> rosterIds = new java.util.LinkedHashSet<>(alive);
+            if (winningTeam != null) {
+                for (UUID memberId : winningTeam.members()) {
+                    if (participantNames.containsKey(memberId)) {
+                        rosterIds.add(memberId);
+                    }
+                }
             }
-            broadcastMatch("match.winner-team", Map.of("team", teamName));
-            showMatchTitle("<gold><bold>VICTORY</bold></gold>", "<white>" + teamName + "</white> <gray>won the UHC</gray>");
+
+            List<DiscordWebhook.WinnerMember> members = new ArrayList<>(rosterIds.size());
+            int teamKills = 0;
+            for (UUID memberId : rosterIds) {
+                String memberName = participantNames.getOrDefault(memberId, "Winner");
+                int k = killsOf(memberId);
+                boolean survived = alive.contains(memberId);
+                teamKills += k;
+                members.add(new DiscordWebhook.WinnerMember(memberName, k, survived));
+                if (survived) {
+                    awardWin(memberId, memberName, cfg);
+                }
+            }
+            members.sort((a, b) -> {
+                int cmp = Integer.compare(b.kills(), a.kills());
+                if (cmp != 0) return cmp;
+                return Boolean.compare(b.alive(), a.alive());
+            });
+
+            StringBuilder historyWinner = new StringBuilder(badgeLabel).append(": ");
+            for (int i = 0; i < members.size(); i++) {
+                DiscordWebhook.WinnerMember m = members.get(i);
+                if (i > 0) {
+                    historyWinner.append(", ");
+                }
+                historyWinner.append(m.name()).append(" (").append(m.kills()).append(')');
+            }
+
+            broadcastMatch("match.winner-team", Map.of("team", historyWinner.toString()));
+            showMatchTitle("<gold><bold>VICTORY</bold></gold>", "<white>" + teamLabel + "</white> <gray>won the UHC</gray>");
             plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
-            recordCompletedMatch(cfg, teamName, teamKills);
+            recordCompletedMatch(cfg, historyWinner.toString(), teamLabel, teamKills, members);
             enterEndedPhase(cfg);
         }
     }
 
-    private void recordCompletedMatch(PluginConfig cfg, String winner, int winnerKills) {
+    private void recordCompletedMatch(
+        PluginConfig cfg,
+        String historyWinner,
+        String webhookWinnerLabel,
+        int winnerKills,
+        List<DiscordWebhook.WinnerMember> winningMembers
+    ) {
         if (soloTestMatch) {
             return;
         }
@@ -1766,10 +1814,18 @@ public final class MatchEngine {
         long duration = matchStartedAtMillis > 0L ? Math.max(0L, (now - matchStartedAtMillis) / 1000L) : 0L;
         String mode = cfg.queue().teamSize() <= 1 ? "Solo" : "To" + cfg.queue().teamSize();
         statsStore.recordMatch(new StatsStore.MatchRecord(
-            0L, now, mode, winner, winnerKills, initialParticipantCount, duration
+            0L, now, mode, historyWinner, winnerKills, initialParticipantCount, duration
         ));
-        discordWebhook.announceMatchEnd(cfg.discord(), mode, winner, winnerKills, initialParticipantCount, duration);
-        fireEvent(new UhcMatchEndEvent(mode, winner, winnerKills, initialParticipantCount, duration));
+        List<DiscordWebhook.TopKiller> topKillers = matchKills.entrySet().stream()
+            .filter(e -> e.getValue() > 0)
+            .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+            .limit(3)
+            .map(e -> new DiscordWebhook.TopKiller(participantNames.getOrDefault(e.getKey(), "Player"), e.getValue()))
+            .toList();
+        discordWebhook.announceMatchEnd(
+            cfg.discord(), mode, webhookWinnerLabel, winnerKills, initialParticipantCount, duration, winningMembers, topKillers
+        );
+        fireEvent(new UhcMatchEndEvent(mode, historyWinner, winnerKills, initialParticipantCount, duration));
     }
 
     private void setPhase(MatchPhase next) {
