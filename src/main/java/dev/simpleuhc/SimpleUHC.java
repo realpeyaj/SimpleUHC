@@ -29,6 +29,7 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 
 public final class SimpleUHC extends JavaPlugin {
 
@@ -49,6 +50,7 @@ public final class SimpleUHC extends JavaPlugin {
     private SpectatorMenu spectatorMenu;
     private SoundEffects soundEffects;
     private PlaceholderHook placeholderHook;
+    private io.papermc.paper.threadedregions.scheduler.ScheduledTask leaderboardRefreshTask;
 
     @Override
     public void onEnable() {
@@ -103,11 +105,18 @@ public final class SimpleUHC extends JavaPlugin {
             deathmatchArena.recoverFromCrashIfNeeded(pluginConfig);
             worldManager.prewarmStandby(pluginConfig);
         }, 40L);
+        this.leaderboardRefreshTask = Bukkit.getAsyncScheduler().runAtFixedRate(
+            this, task -> statsStore.refreshLeaderboards(), 30L, 30L, TimeUnit.SECONDS
+        );
         getLogger().info("SimpleUHC enabled (Canvas/Folia region-threaded mode).");
     }
 
     @Override
     public void onDisable() {
+        if (leaderboardRefreshTask != null) {
+            leaderboardRefreshTask.cancel();
+            leaderboardRefreshTask = null;
+        }
         if (placeholderHook != null) {
             placeholderHook.unregister();
         }

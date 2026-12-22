@@ -1,10 +1,61 @@
 package dev.simpleuhc.storage;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 public interface StatsStore extends AutoCloseable {
+
+    enum LeaderboardCategory {
+        ELO("elo", "ELO"),
+        WINS("wins", "Wins"),
+        KILLS("kills", "Kills"),
+        DEATHS("deaths", "Deaths"),
+        KDR("kdr", "KDR"),
+        STREAK("streak", "Win Streak");
+
+        private final String id;
+        private final String displayName;
+
+        LeaderboardCategory(String id, String displayName) {
+            this.id = id;
+            this.displayName = displayName;
+        }
+
+        public String id() {
+            return id;
+        }
+
+        public String displayName() {
+            return displayName;
+        }
+
+        public String formatValue(PlayerStats s) {
+            return switch (this) {
+                case ELO -> String.valueOf(s.elo());
+                case WINS -> String.valueOf(s.wins());
+                case KILLS -> String.valueOf(s.kills());
+                case DEATHS -> String.valueOf(s.deaths());
+                case KDR -> String.format(Locale.ROOT, "%.2f", s.kdr());
+                case STREAK -> String.valueOf(s.winStreak());
+            };
+        }
+
+        public static Optional<LeaderboardCategory> byId(String raw) {
+            if (raw == null) {
+                return Optional.empty();
+            }
+            String clean = raw.trim().toLowerCase(Locale.ROOT);
+            for (LeaderboardCategory c : values()) {
+                if (c.id.equals(clean)) {
+                    return Optional.of(c);
+                }
+            }
+            return Optional.empty();
+        }
+    }
 
     void init();
 
@@ -19,6 +70,10 @@ public interface StatsStore extends AutoCloseable {
     CompletableFuture<Void> flush(UUID uuid);
 
     CompletableFuture<List<PlayerStats>> topByElo(int limit);
+
+    CompletableFuture<Void> refreshLeaderboards();
+
+    List<PlayerStats> getCachedTop(LeaderboardCategory category);
 
     void evict(UUID uuid);
 

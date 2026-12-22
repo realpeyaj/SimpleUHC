@@ -50,6 +50,7 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 | `/uhc stats [player\|reset <player>]` / `top` | `simpleuhc.admin` (reset) | View, reset, or rank ELO stats |
 | `/uhc setlobby` / `setdeathmatch` | `simpleuhc.admin` | Save lobby spawn or custom Deathmatch arena center |
 | `/uhc npc <create\|remove> [name]` | `simpleuhc.admin` | Create or remove FancyNpcs + FancyHolograms queue NPC |
+| `/uhc holo <create <type>\|remove <name>>` | `simpleuhc.admin` | Spawn or remove Top-10 FancyHolograms leaderboards (`elo`, `wins`, `kills`, `deaths`, `kdr`, `streak`) |
 | `/uhc reload` / `debug [prewarm]` | `simpleuhc.admin` / `staff` | Reload config or inspect/prewarm standby world |
 | `/team <create\|invite\|accept\|leave\|chat\|info>` | — | Team management when `queue.team-size > 1` |
 | `/staff [vanish\|alerts\|tp\|inv]` | `simpleuhc.staff` | Staff mode, vanish, ore alerts, region-safe TP and snapshot inspect |
@@ -62,7 +63,7 @@ Enabled by default (toggleable via config or `/uhc scenarios toggle`):
 
 ## Placeholders (PlaceholderAPI)
 
-`%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_alive_teams%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%`
+`%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_alive_teams%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%` `%uhc_top_<elo|wins|kills|deaths|kdr|streak>_<1-10>_<name|value>%`
 
 ### Custom Deathmatch Arena
 

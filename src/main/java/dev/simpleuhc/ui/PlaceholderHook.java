@@ -59,6 +59,9 @@ public final class PlaceholderHook extends PlaceholderExpansion {
     @Override
     public @Nullable String onRequest(OfflinePlayer player, @NotNull String params) {
         String key = params.toLowerCase(Locale.ROOT);
+        if (key.startsWith("top_")) {
+            return resolveLeaderboardPlaceholder(key);
+        }
         return switch (key) {
             case "phase" -> matchEngine.phase().label();
             case "status" -> {
@@ -116,6 +119,36 @@ public final class PlaceholderHook extends PlaceholderExpansion {
                 .orElse("");
             default -> null;
         };
+    }
+
+    private @Nullable String resolveLeaderboardPlaceholder(String key) {
+        // Format: top_<category>_<1-10>_<name|value>
+        String[] parts = key.split("_");
+        if (parts.length != 4) {
+            return null;
+        }
+        var categoryOpt = StatsStore.LeaderboardCategory.byId(parts[1]);
+        if (categoryOpt.isEmpty()) {
+            return null;
+        }
+        int rank;
+        try {
+            rank = Integer.parseInt(parts[2]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (rank < 1 || rank > 10) {
+            return null;
+        }
+        var category = categoryOpt.get();
+        var list = statsStore.getCachedTop(category);
+        if ("name".equals(parts[3])) {
+            return rank <= list.size() ? list.get(rank - 1).lastKnownName() : "---";
+        }
+        if ("value".equals(parts[3])) {
+            return rank <= list.size() ? category.formatValue(list.get(rank - 1)) : "-";
+        }
+        return null;
     }
 
     private PlayerStats stats(OfflinePlayer player) {

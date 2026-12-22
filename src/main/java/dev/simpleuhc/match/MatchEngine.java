@@ -1606,6 +1606,7 @@ public final class MatchEngine {
                 cleaningUp.set(false);
                 scenarioManager.resetToDefaults(plugin.pluginConfig());
                 displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
+                statsStore.refreshLeaderboards();
                 // Allow GC/off-heap buffers from the unloaded world to settle before pre-warming next slot
                 Bukkit.getGlobalRegionScheduler().runDelayed(
                     plugin,

@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "tp", "start", "stop", "skip", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "tp", "start", "stop", "skip", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
     );
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
     private static final List<String> DM_SIZE_PRESETS = List.of("60x60", "80x80", "100x100", "120x120");
@@ -159,6 +159,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 msg.send(player, "general.deathmatch-set");
             }
             case "npc" -> handleNpc(sender, args, msg);
+            case "holo" -> handleHolo(sender, args, msg);
             case "reload" -> {
                 if (!sender.hasPermission("simpleuhc.admin")) {
                     msg.send(sender, "general.no-permission");
@@ -497,6 +498,91 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         player.sendMessage(msg.parse("<gray>Usage: /uhc npc <create|remove> [name]</gray>"));
     }
 
+    private void handleHolo(CommandSender sender, String[] args, Messages msg) {
+        if (!sender.hasPermission("simpleuhc.admin")) {
+            msg.send(sender, "general.no-permission");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            msg.send(sender, "general.players-only");
+            return;
+        }
+        if (!Bukkit.getPluginManager().isPluginEnabled("FancyHolograms")) {
+            player.sendMessage(msg.parse("<red>FancyHolograms is not installed.</red>"));
+            return;
+        }
+        if (args.length < 2) {
+            player.sendMessage(msg.parse("<gray>Usage: /uhc holo <create <elo|wins|kills|deaths|kdr|streak> [name] | remove <name>></gray>"));
+            return;
+        }
+
+        String action = args[1].toLowerCase(Locale.ROOT);
+        if (action.equals("remove")) {
+            if (args.length < 3) {
+                player.sendMessage(msg.parse("<gray>Usage: /uhc holo remove <name></gray>"));
+                return;
+            }
+            String id = args[2].replaceAll("[^a-zA-Z0-9_-]", "");
+            player.performCommand("holo remove " + id);
+            player.sendMessage(msg.parse("<yellow>Removed UHC leaderboard hologram</yellow> <white>" + id + "</white><yellow>.</yellow>"));
+            return;
+        }
+
+        if (action.equals("create")) {
+            if (args.length < 3) {
+                player.sendMessage(msg.parse("<gray>Usage: /uhc holo create <elo|wins|kills|deaths|kdr|streak> [name]</gray>"));
+                return;
+            }
+            var catOpt = StatsStore.LeaderboardCategory.byId(args[2]);
+            if (catOpt.isEmpty()) {
+                player.sendMessage(msg.parse("<red>Unknown category.</red> <gray>Use: elo, wins, kills, deaths, kdr, streak</gray>"));
+                return;
+            }
+            var category = catOpt.get();
+            String id = args.length >= 4 ? args[3].replaceAll("[^a-zA-Z0-9_-]", "") : "uhc_top_" + category.id();
+            if (id.isEmpty()) {
+                id = "uhc_top_" + category.id();
+            }
+
+            statsStore.refreshLeaderboards();
+            var loc = player.getLocation();
+            String pos = String.format(Locale.ROOT, "%.2f %.2f %.2f", loc.getX(), loc.getY() + 2.8, loc.getZ());
+
+            player.performCommand("holo remove " + id);
+            player.performCommand("holo create text " + id);
+            player.performCommand("holo edit " + id + " teleport " + pos);
+            player.performCommand("holo edit " + id + " setline 1 <dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <white>Top " + category.displayName() + "</white>");
+            player.performCommand("holo edit " + id + " addline  ");
+            for (int rank = 1; rank <= 10; rank++) {
+                String rankColor = switch (rank) {
+                    case 1 -> "gold";
+                    case 2 -> "white";
+                    case 3 -> "yellow";
+                    default -> "gray";
+                };
+                String valColor = switch (category) {
+                    case ELO -> "green";
+                    case WINS -> "gold";
+                    case KILLS -> "red";
+                    case DEATHS -> "dark_red";
+                    case KDR -> "aqua";
+                    case STREAK -> "light_purple";
+                };
+                player.performCommand("holo edit " + id + " addline <" + rankColor + ">#" + rank + "</" + rankColor + "> "
+                    + "<white>%uhc_top_" + category.id() + "_" + rank + "_name%</white> "
+                    + "<dark_gray>—</dark_gray> "
+                    + "<" + valColor + ">%uhc_top_" + category.id() + "_" + rank + "_value%</" + valColor + ">");
+            }
+            player.performCommand("holo edit " + id + " updateTextInterval 100");
+            player.performCommand("holo edit " + id + " background transparent");
+            player.performCommand("holo edit " + id + " textshadow true");
+
+            player.sendMessage(msg.parse("<green>Created Top " + category.displayName() + " hologram</green> <gold>" + id + "</gold><green>.</green>"));
+            return;
+        }
+        player.sendMessage(msg.parse("<gray>Usage: /uhc holo <create <elo|wins|kills|deaths|kdr|streak> [name] | remove <name>></gray>"));
+    }
+
     private void handleDebug(CommandSender sender, String[] args, Messages msg) {
         if (!sender.hasPermission("simpleuhc.staff")) {
             msg.send(sender, "general.no-permission");
@@ -561,6 +647,16 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
             return List.of("create", "remove");
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("holo")) {
+            return List.of("create", "remove");
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("holo") && args[1].equalsIgnoreCase("create")) {
+            String prefix = args[2].toLowerCase(Locale.ROOT);
+            return Arrays.stream(StatsStore.LeaderboardCategory.values())
+                .map(StatsStore.LeaderboardCategory::id)
+                .filter(id -> id.startsWith(prefix))
+                .toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("debug")) {
             return List.of("prewarm");

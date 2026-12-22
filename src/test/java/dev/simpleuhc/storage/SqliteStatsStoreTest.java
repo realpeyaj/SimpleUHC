@@ -86,4 +86,37 @@ final class SqliteStatsStoreTest {
             assertEquals(p1, top.getFirst().uuid());
         }
     }
+
+    @Test
+    void refreshesCachedLeaderboardsAcrossAllCategories(@TempDir Path tempDir) {
+        Path db = tempDir.resolve("boards.db");
+        UUID slayer = UUID.randomUUID();
+        UUID winner = UUID.randomUUID();
+
+        try (SqliteStatsStore store = new SqliteStatsStore(db, 1000, Logger.getLogger("test"))) {
+            store.init();
+            PlayerStats s1 = store.load(slayer, "Slayer").join();
+            PlayerStats s2 = store.load(winner, "Champ").join();
+
+            // Slayer: 5 kills, 1 death (KDR 5.0), 1080 ELO
+            s1 = s1.withKill(1020).withKill(1040).withKill(1060).withKill(1080).withKill(1100).withDeath(1080);
+            // Champ: 2 wins (streak 2), 1 kill, 0 deaths (KDR 1.0), 1150 ELO
+            s2 = s2.withKill(1050).withWin(1100).withWin(1150);
+
+            store.update(s1);
+            store.update(s2);
+            store.flush(slayer).join();
+            store.flush(winner).join();
+            store.refreshLeaderboards().join();
+
+            assertEquals("Champ", store.getCachedTop(StatsStore.LeaderboardCategory.ELO).getFirst().lastKnownName());
+            assertEquals("Champ", store.getCachedTop(StatsStore.LeaderboardCategory.WINS).getFirst().lastKnownName());
+            assertEquals("Champ", store.getCachedTop(StatsStore.LeaderboardCategory.STREAK).getFirst().lastKnownName());
+            assertEquals("Slayer", store.getCachedTop(StatsStore.LeaderboardCategory.KILLS).getFirst().lastKnownName());
+            assertEquals("Slayer", store.getCachedTop(StatsStore.LeaderboardCategory.DEATHS).getFirst().lastKnownName());
+            assertEquals("Slayer", store.getCachedTop(StatsStore.LeaderboardCategory.KDR).getFirst().lastKnownName());
+            assertEquals("5.00", StatsStore.LeaderboardCategory.KDR.formatValue(
+                store.getCachedTop(StatsStore.LeaderboardCategory.KDR).getFirst()));
+        }
+    }
 }

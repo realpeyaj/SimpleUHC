@@ -10,7 +10,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +46,7 @@ public final class SqliteStatsStore implements StatsStore {
     private final ConcurrentHashMap<UUID, Long> versions = new ConcurrentHashMap<>();
     private final Set<UUID> dirty = ConcurrentHashMap.newKeySet();
     private final AtomicLong versionClock = new AtomicLong(0L);
+    private volatile Map<LeaderboardCategory, List<PlayerStats>> leaderboardCache = Map.of();
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "SimpleUHC-SQLite");
         t.setDaemon(true);
@@ -86,6 +89,7 @@ public final class SqliteStatsStore implements StatsStore {
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to initialize SQLite schema", e);
         }
+        refreshLeaderboards();
     }
 
     @Override
@@ -153,7 +157,7 @@ public final class SqliteStatsStore implements StatsStore {
     public CompletableFuture<Void> reset(UUID uuid, String name) {
         PlayerStats fresh = PlayerStats.initial(uuid, name, startingElo);
         update(fresh);
-        return flush(uuid);
+        return flush(uuid).thenCompose(v -> refreshLeaderboards());
     }
 
     @Override
@@ -204,6 +208,49 @@ public final class SqliteStatsStore implements StatsStore {
             }
             return results;
         }, ioExecutor);
+    }
+
+    @Override
+    public CompletableFuture<Void> refreshLeaderboards() {
+        if (closed) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return CompletableFuture.runAsync(() -> {
+            EnumMap<LeaderboardCategory, List<PlayerStats>> next = new EnumMap<>(LeaderboardCategory.class);
+            try (Connection conn = dataSource.getConnection()) {
+                next.put(LeaderboardCategory.ELO, queryTop(conn,
+                    "SELECT * FROM player_stats ORDER BY elo DESC, wins DESC LIMIT 10"));
+                next.put(LeaderboardCategory.WINS, queryTop(conn,
+                    "SELECT * FROM player_stats ORDER BY wins DESC, elo DESC LIMIT 10"));
+                next.put(LeaderboardCategory.KILLS, queryTop(conn,
+                    "SELECT * FROM player_stats ORDER BY kills DESC, elo DESC LIMIT 10"));
+                next.put(LeaderboardCategory.DEATHS, queryTop(conn,
+                    "SELECT * FROM player_stats ORDER BY deaths DESC, games_played DESC LIMIT 10"));
+                next.put(LeaderboardCategory.KDR, queryTop(conn,
+                    "SELECT * FROM player_stats WHERE kills > 0 ORDER BY (CAST(kills AS REAL) / CASE WHEN deaths = 0 THEN 1 ELSE deaths END) DESC, kills DESC LIMIT 10"));
+                next.put(LeaderboardCategory.STREAK, queryTop(conn,
+                    "SELECT * FROM player_stats ORDER BY win_streak DESC, wins DESC LIMIT 10"));
+                leaderboardCache = Map.copyOf(next);
+            } catch (SQLException e) {
+                logger.log(Level.WARNING, "Failed to refresh cached leaderboards", e);
+            }
+        }, ioExecutor);
+    }
+
+    @Override
+    public List<PlayerStats> getCachedTop(LeaderboardCategory category) {
+        return leaderboardCache.getOrDefault(category, List.of());
+    }
+
+    private List<PlayerStats> queryTop(Connection conn, String sql) throws SQLException {
+        List<PlayerStats> results = new ArrayList<>(10);
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                results.add(readRow(rs));
+            }
+        }
+        return List.copyOf(results);
     }
 
     @Override
