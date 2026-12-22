@@ -784,11 +784,12 @@ public final class MatchEngine {
                 }
                 alive.add(a.uuid());
                 matchKills.put(a.uuid(), 0);
-                player.teleportAsync(a.target()).thenAccept(ok -> {
-                    if (Boolean.TRUE.equals(ok)) {
-                        resetPlayerForMatch(player);
-                    }
-                });
+                player.getScheduler().run(plugin, t ->
+                    teleportWithRetry(player, a.target(), true, 6).thenAccept(ok -> {
+                        if (Boolean.TRUE.equals(ok)) {
+                            resetPlayerForMatch(player);
+                        }
+                    }), null);
             }
         }, 1L, interval);
     }
@@ -1517,14 +1518,26 @@ public final class MatchEngine {
         }
         if (phase == MatchPhase.LOBBY || !alive.contains(id)) {
             player.getScheduler().runDelayed(plugin, task -> {
+                if (!player.isOnline()) {
+                    return;
+                }
                 if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
                     return;
                 }
                 boolean outsideLobby = !worldManager.isLobbyWorld(player.getWorld(), cfg);
-                if (cfg.lobby().teleportOnJoin() || outsideLobby) {
+                if (outsideLobby) {
                     sendToLobby(player);
+                } else if (cfg.lobby().teleportOnJoin()) {
+                    Location spawn = worldManager.getLobbySpawn(cfg);
+                    if (spawn != null && player.getLocation().distanceSquared(spawn) > 9.0) {
+                        sendToLobby(player);
+                    } else if (cfg.lobby().resetPlayerOnJoin()) {
+                        resetPlayerForLobby(player);
+                    }
+                } else if (cfg.lobby().resetPlayerOnJoin()) {
+                    resetPlayerForLobby(player);
                 }
-            }, null, 1L);
+            }, null, 5L);
         }
     }
 
@@ -1543,7 +1556,7 @@ public final class MatchEngine {
             if (isCustomDeathmatchActive()) {
                 Location center = deathmatchArena.getArenaCenter(cfg);
                 if (center != null) {
-                    player.teleportAsync(center.clone().add(0, 10, 0)).thenAccept(ok -> {
+                    teleportWithRetry(player, center.clone().add(0, 10, 0), false, 6).thenAccept(ok -> {
                         if (Boolean.TRUE.equals(ok)) {
                             makeSpectator(player);
                             plugin.messages().send(player, "match.spectating-joined");
@@ -1923,7 +1936,7 @@ public final class MatchEngine {
             return CompletableFuture.completedFuture(false);
         }
         spectators.remove(player.getUniqueId());
-        return player.teleportAsync(spawn).thenApply(ok -> {
+        return teleportWithRetry(player, spawn, true, 6).thenApply(ok -> {
             if (Boolean.TRUE.equals(ok) && plugin.pluginConfig().lobby().resetPlayerOnJoin()) {
                 resetPlayerForLobby(player);
             }
@@ -1945,11 +1958,41 @@ public final class MatchEngine {
     }
 
     private void safeTeleport(Player player, Location destination, boolean resetMotion) {
+        teleportWithRetry(player, destination, resetMotion, 6);
+    }
+
+    /**
+     * Canvas-safe async teleport that retries cleanly if another plugin (e.g. an auth plugin
+     * on PlayerJoinEvent) currently has an in-flight region handoff on the player.
+     */
+    private CompletableFuture<Boolean> teleportWithRetry(
+        Player player,
+        Location destination,
+        boolean resetMotion,
+        int attemptsRemaining
+    ) {
         if (player == null || destination == null || !plugin.isEnabled()) {
+            return CompletableFuture.completedFuture(false);
+        }
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        attemptTeleport(player, destination, resetMotion, attemptsRemaining, result);
+        return result;
+    }
+
+    private void attemptTeleport(
+        Player player,
+        Location destination,
+        boolean resetMotion,
+        int attemptsRemaining,
+        CompletableFuture<Boolean> out
+    ) {
+        if (!plugin.isEnabled() || !player.isOnline()) {
+            out.complete(false);
             return;
         }
         player.getScheduler().run(plugin, task -> {
-            if (!player.isOnline()) {
+            if (!player.isOnline() || !plugin.isEnabled()) {
+                out.complete(false);
                 return;
             }
             if (player.isInsideVehicle()) {
@@ -1959,8 +2002,55 @@ public final class MatchEngine {
                 player.setFallDistance(0.0f);
                 player.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
             }
-            player.teleportAsync(destination);
-        }, null);
+            try {
+                player.teleportAsync(destination).whenComplete((ok, err) -> {
+                    if (err != null) {
+                        if (attemptsRemaining > 0 && isConcurrentHandoff(err)) {
+                            scheduleTeleportRetry(player, destination, resetMotion, attemptsRemaining - 1, out);
+                        } else {
+                            out.complete(false);
+                        }
+                    } else {
+                        out.complete(Boolean.TRUE.equals(ok));
+                    }
+                });
+            } catch (IllegalStateException ex) {
+                if (attemptsRemaining > 0 && isConcurrentHandoff(ex)) {
+                    scheduleTeleportRetry(player, destination, resetMotion, attemptsRemaining - 1, out);
+                } else {
+                    out.complete(false);
+                }
+            }
+        }, () -> out.complete(false));
+    }
+
+    private void scheduleTeleportRetry(
+        Player player,
+        Location destination,
+        boolean resetMotion,
+        int nextAttempts,
+        CompletableFuture<Boolean> out
+    ) {
+        if (!plugin.isEnabled() || !player.isOnline()) {
+            out.complete(false);
+            return;
+        }
+        player.getScheduler().runDelayed(
+            plugin,
+            retry -> attemptTeleport(player, destination, resetMotion, nextAttempts, out),
+            () -> out.complete(false),
+            5L
+        );
+    }
+
+    private static boolean isConcurrentHandoff(Throwable err) {
+        for (Throwable cur = err; cur != null; cur = cur.getCause()) {
+            String msg = cur.getMessage();
+            if (msg != null && msg.contains("region handoff")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void resetPlayerForMatch(Player player) {
