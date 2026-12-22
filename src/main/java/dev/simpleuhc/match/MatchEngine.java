@@ -87,6 +87,7 @@ public final class MatchEngine {
     private volatile boolean deathmatchCrateSpawned = false;
     private volatile boolean finalHealApplied = false;
     private volatile boolean soloTestMatch = false;
+    private volatile int initialParticipantCount = 0;
     private volatile long scatterImmunityUntilMillis = 0L;
     private volatile int borderStageIndex = 0;
     private volatile boolean borderPaused = false;
@@ -561,6 +562,7 @@ public final class MatchEngine {
             return;
         }
         soloTestMatch = readyPlayers.size() == 1;
+        initialParticipantCount = readyPlayers.size();
 
         List<List<UUID>> groups = teamManager.buildMatchGroups(readyPlayers, cfg.queue().teamSize());
         teamManager.assignMatchBadges(groups);
@@ -799,10 +801,10 @@ public final class MatchEngine {
             return;
         }
 
-        // Auto-trigger Deathmatch countdown early when player count drops to triggerAtPlayers
+        // Optional early Deathmatch trigger only when enabled (> 0) and the match started large enough
         if (cfg.deathmatch().enabled() && !soloTestMatch) {
             int trigger = cfg.deathmatch().triggerAtPlayers();
-            if (trigger > 0 && alive.size() <= trigger && alive.size() > 1) {
+            if (trigger > 0 && initialParticipantCount >= trigger * 3 && alive.size() <= trigger && alive.size() > 1) {
                 waitingForDeathmatch = true;
                 phaseRemainingSeconds = Math.min(30L, cfg.deathmatch().delayAfterBorderSeconds());
                 broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
@@ -1574,6 +1576,7 @@ public final class MatchEngine {
         deathmatchCrateSpawned = false;
         finalHealApplied = false;
         soloTestMatch = false;
+        initialParticipantCount = 0;
         scatterImmunityUntilMillis = 0L;
         borderStageIndex = 0;
         borderPaused = false;

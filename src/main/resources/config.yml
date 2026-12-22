@@ -77,19 +77,20 @@ deathmatch:
   mode: WORLD
   world: ""
   delay-after-border-seconds: 90
-  # Auto-start Deathmatch early during Meetup when alive players <= this (0 = disabled)
-  trigger-at-players: 2
+  # Optional early Deathmatch trigger during Meetup (0 = timer-only, never skips Meetup;
+  # if > 0, only activates when the match started with at least 3x this many players)
+  trigger-at-players: 0
   # Pre-fight freeze countdown on teleport so everyone loads arena chunks cleanly (0 = off)
   freeze-seconds: 5
   # Max blocks above arena center Y players may build in Deathmatch (0 = unlimited)
   max-build-height-above-center: 20
   # Apply Glowing to remaining survivors once the Deathmatch border hits final size
   glow-at-final-border: true
-  spawn-radius: 26.0
-  min-spawn-distance: 12.0
-  initial-diameter: 80.0
-  final-diameter: 16.0
-  shrink-duration-seconds: 90
+  spawn-radius: 55.0
+  min-spawn-distance: 20.0
+  initial-diameter: 160.0
+  final-diameter: 24.0
+  shrink-duration-seconds: 120
 
 supply-crates:
   enabled: true

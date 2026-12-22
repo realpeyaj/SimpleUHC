@@ -357,15 +357,15 @@ public record PluginConfig(
             cfg.getString("deathmatch.mode", "WORLD"),
             cfg.getString("deathmatch.world", ""),
             Math.max(5L, cfg.getLong("deathmatch.delay-after-border-seconds", 90L)),
-            Math.max(0, cfg.getInt("deathmatch.trigger-at-players", 2)),
+            Math.max(0, cfg.getInt("deathmatch.trigger-at-players", 0)),
             Math.max(0, cfg.getInt("deathmatch.freeze-seconds", 5)),
             Math.max(0, cfg.getInt("deathmatch.max-build-height-above-center", 20)),
             cfg.getBoolean("deathmatch.glow-at-final-border", true),
-            Math.max(6.0, cfg.getDouble("deathmatch.spawn-radius", 26.0)),
-            Math.max(4.0, cfg.getDouble("deathmatch.min-spawn-distance", 12.0)),
-            Math.max(30.0, cfg.getDouble("deathmatch.initial-diameter", 80.0)),
-            Math.max(8.0, cfg.getDouble("deathmatch.final-diameter", 16.0)),
-            Math.max(0L, cfg.getLong("deathmatch.shrink-duration-seconds", 90L))
+            Math.max(6.0, cfg.getDouble("deathmatch.spawn-radius", 55.0)),
+            Math.max(4.0, cfg.getDouble("deathmatch.min-spawn-distance", 20.0)),
+            Math.max(30.0, cfg.getDouble("deathmatch.initial-diameter", 160.0)),
+            Math.max(8.0, cfg.getDouble("deathmatch.final-diameter", 24.0)),
+            Math.max(0L, cfg.getLong("deathmatch.shrink-duration-seconds", 120L))
         );
 
         var supplyCrates = new SupplyCrates(

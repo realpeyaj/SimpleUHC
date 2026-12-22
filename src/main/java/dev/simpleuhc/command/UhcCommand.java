@@ -28,7 +28,8 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     private static final List<String> SUBCOMMANDS = List.of(
         "join", "leave", "toggle", "spectate", "start", "stop", "skip", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
     );
-    private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000");
+    private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
+    private static final List<String> DM_SIZE_PRESETS = List.of("60x60", "80x80", "100x100", "120x120");
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
@@ -182,10 +183,42 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         PluginConfig cfg = plugin.pluginConfig();
         if (args.length < 2) {
             int radius = (int) Math.round(cfg.border().initialDiameter() / 2.0);
+            int dmRadius = (int) Math.round(cfg.deathmatch().initialDiameter() / 2.0);
             sender.sendMessage(msg.parse(
-                "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>Current size:</gray> <white>±" + radius
-                    + "</white> <dark_gray>(</dark_gray><gray>pre-gen ±" + cfg.worlds().pregenRadiusBlocks()
-                    + "</gray><dark_gray>)</dark_gray> <gray>— Usage: /uhc size <350x350|500x500|750x750|radius> [pregen]</gray>"
+                "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>World:</gray> <white>±" + radius
+                    + "</white> <dark_gray>(pre-gen ±" + cfg.worlds().pregenRadiusBlocks() + ")</dark_gray>"
+                    + " <dark_gray>|</dark_gray> <gray>Deathmatch:</gray> <white>±" + dmRadius
+                    + "</white> <dark_gray>(spawn ±" + Math.round(cfg.deathmatch().spawnRadius()) + ")</dark_gray>"
+            ));
+            sender.sendMessage(msg.parse("<gray>Usage: /uhc size <350x350|500x500|750x750> [pregen]  or  /uhc size dm <80x80|100x100|radius></gray>"));
+            return;
+        }
+        if (args[1].equalsIgnoreCase("dm") || args[1].equalsIgnoreCase("deathmatch")) {
+            if (args.length < 3) {
+                sender.sendMessage(msg.parse("<gray>Usage: /uhc size dm <60x60|80x80|100x100|radius> [spawnRadius]</gray>"));
+                return;
+            }
+            int dmRadius = parseRadiusArg(args[2]);
+            if (dmRadius < 20 || dmRadius > 500) {
+                sender.sendMessage(msg.parse("<red>Invalid Deathmatch radius.</red> <gray>Use 20 to 500 (e.g. /uhc size dm 80x80).</gray>"));
+                return;
+            }
+            double spawnRadius = args.length >= 4
+                ? Math.max(8.0, Math.min(dmRadius - 6.0, parseRadiusArg(args[3])))
+                : Math.max(10.0, Math.round(dmRadius * 0.7));
+            double minDist = Math.max(8.0, Math.round(spawnRadius * 0.35));
+
+            var raw = plugin.getConfig();
+            raw.set("deathmatch.initial-diameter", dmRadius * 2.0);
+            raw.set("deathmatch.spawn-radius", spawnRadius);
+            raw.set("deathmatch.min-spawn-distance", minDist);
+            plugin.saveConfig();
+            plugin.reloadPlugin();
+
+            sender.sendMessage(msg.parse(
+                "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <green>Deathmatch size set to</green> <white>±" + dmRadius
+                    + "</white> <dark_gray>(</dark_gray><gray>" + (dmRadius * 2) + "×" + (dmRadius * 2)
+                    + ", scatter radius ±" + Math.round(spawnRadius) + "</gray><dark_gray>).</dark_gray>"
             ));
             return;
         }
@@ -494,6 +527,11 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2 && args[0].equalsIgnoreCase("size")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return SIZE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("size")
+            && (args[1].equalsIgnoreCase("dm") || args[1].equalsIgnoreCase("deathmatch"))) {
+            String prefix = args[2].toLowerCase(Locale.ROOT);
+            return DM_SIZE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("crate")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
