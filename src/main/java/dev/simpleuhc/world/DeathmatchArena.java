@@ -3,26 +3,41 @@ package dev.simpleuhc.world;
 import dev.simpleuhc.config.PluginConfig;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Arrow;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.Waterlogged;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Vehicle;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
 
 /**
- * Tracks player-made changes inside a custom Deathmatch arena and restores it
- * cleanly without server restarts or modifying original map blocks.
+ * Tracks original BlockData for player-made changes inside a custom Deathmatch arena
+ * and restores it pixel-perfectly after matches or server crashes without restarts.
  */
 public final class DeathmatchArena {
 
@@ -33,9 +48,11 @@ public final class DeathmatchArena {
     }
 
     private final JavaPlugin plugin;
-    private final Set<BlockPos> placedBlocks = ConcurrentHashMap.newKeySet();
+    private final Map<BlockPos, BlockData> originalBlocks = new ConcurrentHashMap<>();
+    private final Set<BlockPos> playerPlaced = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean recoveryDirty = new AtomicBoolean(false);
     private volatile Location customCenter;
-    private volatile java.util.UUID cachedArenaWorldUid;
+    private volatile UUID cachedArenaWorldUid;
     private volatile boolean arenaWorldResolved;
 
     public DeathmatchArena(JavaPlugin plugin) {
@@ -106,22 +123,39 @@ public final class DeathmatchArena {
             return cachedArenaWorldUid != null && world.getUID().equals(cachedArenaWorldUid);
         }
         Location center = getArenaCenter(config);
-        java.util.UUID uid = (center != null && center.getWorld() != null) ? center.getWorld().getUID() : null;
+        UUID uid = (center != null && center.getWorld() != null) ? center.getWorld().getUID() : null;
         cachedArenaWorldUid = uid;
         arenaWorldResolved = true;
         return uid != null && world.getUID().equals(uid);
     }
 
-    public void recordPlaced(Block block) {
-        placedBlocks.add(BlockPos.of(block));
+    /**
+     * Records a block's original BlockData before modification (first write wins).
+     */
+    public void recordOriginal(Block block, BlockData originalData, boolean allowPlayerBreak) {
+        BlockPos pos = BlockPos.of(block);
+        if (originalBlocks.putIfAbsent(pos, originalData.clone()) == null) {
+            recoveryDirty.set(true);
+        }
+        if (allowPlayerBreak) {
+            playerPlaced.add(pos);
+        }
+    }
+
+    public void recordBucketEmpty(Block target, Block clicked) {
+        recordOriginal(target, target.getBlockData(), true);
+        if (clicked != null && !clicked.equals(target) && clicked.getBlockData() instanceof Waterlogged) {
+            // Preserve dry state of original slabs/stairs/fences without allowing players to break them
+            recordOriginal(clicked, clicked.getBlockData(), false);
+        }
     }
 
     public boolean isPlayerPlaced(Block block) {
-        return placedBlocks.contains(BlockPos.of(block));
+        return playerPlaced.contains(BlockPos.of(block));
     }
 
     public void removePlaced(Block block) {
-        placedBlocks.remove(BlockPos.of(block));
+        playerPlaced.remove(BlockPos.of(block));
     }
 
     /**
@@ -147,8 +181,8 @@ public final class DeathmatchArena {
      * Adjusts a ring spawn inside its owning region so players never land inside arena terrain
      * or floating over a drop, while staying beneath any arena roof.
      */
-    public java.util.concurrent.CompletableFuture<Location> resolveArenaSpawn(Location raw) {
-        java.util.concurrent.CompletableFuture<Location> future = new java.util.concurrent.CompletableFuture<>();
+    public CompletableFuture<Location> resolveArenaSpawn(Location raw) {
+        CompletableFuture<Location> future = new CompletableFuture<>();
         World world = raw.getWorld();
         if (world == null || !plugin.isEnabled()) {
             future.complete(raw);
@@ -163,14 +197,12 @@ public final class DeathmatchArena {
             }
             Bukkit.getRegionScheduler().run(plugin, world, bx >> 4, bz >> 4, task -> {
                 int y = raw.getBlockY();
-                // Nudge up if obstructed (capped at +10 so roofed arenas stay indoors)
                 for (int up = 0; up < 10; up++) {
                     if (world.getBlockAt(bx, y, bz).isPassable() && world.getBlockAt(bx, y + 1, bz).isPassable()) {
                         break;
                     }
                     y++;
                 }
-                // Drop down onto solid floor if spawning in mid-air
                 for (int down = 0; down < 10 && y > world.getMinHeight() + 1; down++) {
                     if (!world.getBlockAt(bx, y - 1, bz).isPassable()) {
                         break;
@@ -206,31 +238,148 @@ public final class DeathmatchArena {
     }
 
     /**
-     * Restores all tracked player-placed blocks/liquids back to AIR, removes stray arena drops/arrows,
-     * and resets the Deathmatch world's border cleanly on region threads.
+     * Restores all modified blocks to their exact original BlockData, clears stray arena entities,
+     * deletes the crash-recovery journal, and resets the arena world border.
      */
     public void restoreArena(PluginConfig config) {
         Location center = getArenaCenter(config);
-        List<BlockPos> toClear = new ArrayList<>(placedBlocks);
-        placedBlocks.clear();
+        Map<BlockPos, BlockData> snapshot = new HashMap<>(originalBlocks);
+        originalBlocks.clear();
+        playerPlaced.clear();
+        recoveryDirty.set(false);
 
-        if (center == null || center.getWorld() == null || !plugin.isEnabled()) {
+        if (!plugin.isEnabled()) {
+            return;
+        }
+        Bukkit.getAsyncScheduler().runNow(plugin, task -> deleteRecoveryFileQuietly());
+
+        if (center == null || center.getWorld() == null) {
             return;
         }
         World world = center.getWorld();
+        restoreBlocksAndEntities(world, center, snapshot, config);
 
-        for (BlockPos pos : toClear) {
-            int cx = pos.x() >> 4;
-            int cz = pos.z() >> 4;
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            WorldBorder border = world.getWorldBorder();
+            border.setCenter(center.getX(), center.getZ());
+            border.setSize(config.deathmatch().initialDiameter());
+        });
+    }
+
+    /**
+     * Flushes dirty block snapshots asynchronously during Deathmatch so even an unclean crash
+     * can restore the arena on the next startup.
+     */
+    public void flushRecoveryAsync(PluginConfig config) {
+        if (!plugin.isEnabled() || originalBlocks.isEmpty() || !recoveryDirty.compareAndSet(true, false)) {
+            return;
+        }
+        Location center = getArenaCenter(config);
+        if (center == null || center.getWorld() == null) {
+            return;
+        }
+        String worldName = center.getWorld().getName();
+        Map<BlockPos, BlockData> snapshot = new HashMap<>(originalBlocks);
+        Bukkit.getAsyncScheduler().runNow(plugin, task -> writeRecoveryFile(worldName, snapshot));
+    }
+
+    /**
+     * Synchronous flush safe to call from {@code onDisable()} when the server stops mid-Deathmatch.
+     */
+    public void flushRecoverySync(PluginConfig config) {
+        if (originalBlocks.isEmpty()) {
+            return;
+        }
+        Location center = getArenaCenter(config);
+        if (center == null || center.getWorld() == null) {
+            return;
+        }
+        writeRecoveryFile(center.getWorld().getName(), new HashMap<>(originalBlocks));
+    }
+
+    /**
+     * Restores any dirty Deathmatch blocks persisted before a previous server stop or crash.
+     */
+    public void recoverFromCrashIfNeeded(PluginConfig config) {
+        Path file = recoveryFile();
+        if (!Files.exists(file) || !plugin.isEnabled()) {
+            return;
+        }
+        Bukkit.getAsyncScheduler().runNow(plugin, task -> {
+            try {
+                List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+                if (lines.isEmpty()) {
+                    deleteRecoveryFileQuietly();
+                    return;
+                }
+                String worldName = lines.getFirst().trim();
+                World world = resolveWorld(worldName);
+                if (world == null) {
+                    plugin.getLogger().warning("Arena crash-recovery skipped: world '" + worldName + "' is not loaded.");
+                    return;
+                }
+                Map<BlockPos, BlockData> toRestore = new HashMap<>();
+                for (int i = 1; i < lines.size(); i++) {
+                    String[] parts = lines.get(i).split(" ", 4);
+                    if (parts.length < 4) {
+                        continue;
+                    }
+                    try {
+                        int x = Integer.parseInt(parts[0]);
+                        int y = Integer.parseInt(parts[1]);
+                        int z = Integer.parseInt(parts[2]);
+                        BlockData data = Bukkit.createBlockData(parts[3]);
+                        toRestore.put(new BlockPos(x, y, z), data);
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+                Location center = getArenaCenter(config);
+                if (center == null || !world.getUID().equals(center.getWorld().getUID())) {
+                    center = world.getSpawnLocation();
+                }
+                if (!toRestore.isEmpty()) {
+                    plugin.getLogger().info("Restoring " + toRestore.size() + " Deathmatch arena block(s) from previous session...");
+                    restoreBlocksAndEntities(world, center, toRestore, config);
+                }
+                deleteRecoveryFileQuietly();
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.WARNING, "Failed to read Deathmatch arena recovery file", e);
+            }
+        });
+    }
+
+    public void clearTracking() {
+        originalBlocks.clear();
+        playerPlaced.clear();
+        recoveryDirty.set(false);
+    }
+
+    private void restoreBlocksAndEntities(
+        World world,
+        Location center,
+        Map<BlockPos, BlockData> blocks,
+        PluginConfig config
+    ) {
+        // Group restorations by chunk so each chunk schedules only one region task
+        Map<Long, List<Map.Entry<BlockPos, BlockData>>> byChunk = new HashMap<>();
+        for (var entry : blocks.entrySet()) {
+            BlockPos pos = entry.getKey();
+            long chunkKey = (((long) (pos.x() >> 4)) << 32) ^ ((pos.z() >> 4) & 0xFFFFFFFFL);
+            byChunk.computeIfAbsent(chunkKey, k -> new ArrayList<>()).add(entry);
+        }
+        for (var chunkEntry : byChunk.entrySet()) {
+            long key = chunkEntry.getKey();
+            int cx = (int) (key >> 32);
+            int cz = (int) key;
+            List<Map.Entry<BlockPos, BlockData>> list = chunkEntry.getValue();
             Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
-                Block block = world.getBlockAt(pos.x(), pos.y(), pos.z());
-                if (!block.getType().isAir()) {
-                    block.setType(Material.AIR, false);
+                for (var entry : list) {
+                    BlockPos pos = entry.getKey();
+                    world.getBlockAt(pos.x(), pos.y(), pos.z()).setBlockData(entry.getValue(), false);
                 }
             });
         }
 
-        // Clean stray dropped items, arrows, and XP orbs around the arena center
         int cleanRadiusChunks = Math.max(2, ((int) Math.ceil(config.deathmatch().initialDiameter() / 2.0) >> 4) + 1);
         int centerCx = center.getBlockX() >> 4;
         int centerCz = center.getBlockZ() >> 4;
@@ -243,23 +392,53 @@ public final class DeathmatchArena {
                         return;
                     }
                     for (Entity entity : world.getChunkAt(chunkX, chunkZ).getEntities()) {
-                        if (entity instanceof Item || entity instanceof Arrow || entity instanceof ExperienceOrb) {
+                        if (isTransientArenaEntity(entity)) {
                             entity.remove();
                         }
                     }
                 });
             }
         }
-
-        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-            WorldBorder border = world.getWorldBorder();
-            border.setCenter(center.getX(), center.getZ());
-            border.setSize(config.deathmatch().initialDiameter());
-        });
     }
 
-    public void clearTracking() {
-        placedBlocks.clear();
+    private static boolean isTransientArenaEntity(Entity entity) {
+        return entity instanceof Item
+            || entity instanceof Projectile
+            || entity instanceof ExperienceOrb
+            || entity instanceof TNTPrimed
+            || entity instanceof FallingBlock
+            || entity instanceof Vehicle
+            || entity instanceof Mob;
+    }
+
+    private Path recoveryFile() {
+        return plugin.getDataFolder().toPath().resolve("arena-restore.dat");
+    }
+
+    private void writeRecoveryFile(String worldName, Map<BlockPos, BlockData> snapshot) {
+        Path file = recoveryFile();
+        Path tmp = file.resolveSibling("arena-restore.dat.tmp");
+        try {
+            Files.createDirectories(file.getParent());
+            StringBuilder sb = new StringBuilder(snapshot.size() * 48 + 32);
+            sb.append(worldName).append('\n');
+            for (var entry : snapshot.entrySet()) {
+                BlockPos p = entry.getKey();
+                sb.append(p.x()).append(' ').append(p.y()).append(' ').append(p.z()).append(' ')
+                    .append(entry.getValue().getAsString()).append('\n');
+            }
+            Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.WARNING, "Failed to write Deathmatch arena recovery file", e);
+        }
+    }
+
+    private void deleteRecoveryFileQuietly() {
+        try {
+            Files.deleteIfExists(recoveryFile());
+        } catch (IOException ignored) {
+        }
     }
 
     private static World resolveWorld(String name) {

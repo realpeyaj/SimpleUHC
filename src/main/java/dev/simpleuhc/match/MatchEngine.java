@@ -72,6 +72,7 @@ public final class MatchEngine {
     private volatile int lobbyCountdown = -1;
     private volatile long phaseRemainingSeconds = 0L;
     private volatile long graceElapsedSeconds = 0L;
+    private volatile long deathmatchElapsedSeconds = 0L;
     private volatile boolean finalHealApplied = false;
     private volatile boolean soloTestMatch = false;
     private volatile long scatterImmunityUntilMillis = 0L;
@@ -882,6 +883,10 @@ public final class MatchEngine {
     }
 
     private void tickDeathmatch() {
+        deathmatchElapsedSeconds++;
+        if (deathmatchUsedCustomArena && deathmatchElapsedSeconds % 5 == 0) {
+            deathmatchArena.flushRecoveryAsync(plugin.pluginConfig());
+        }
         if (phaseRemainingSeconds > 0) {
             phaseRemainingSeconds--;
         } else {
@@ -1235,6 +1240,7 @@ public final class MatchEngine {
         lobbyCountdown = -1;
         phaseRemainingSeconds = 0L;
         graceElapsedSeconds = 0L;
+        deathmatchElapsedSeconds = 0L;
         finalHealApplied = false;
         soloTestMatch = false;
         scatterImmunityUntilMillis = 0L;

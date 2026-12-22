@@ -47,6 +47,7 @@ import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -487,7 +488,7 @@ public final class MatchListener implements Listener {
         }
         if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
             if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
-                deathmatchArena.recordPlaced(block);
+                deathmatchArena.recordOriginal(block, event.getBlockReplacedState().getBlockData(), true);
             }
             return;
         }
@@ -508,7 +509,7 @@ public final class MatchListener implements Listener {
         }
         if (deathmatchArena.isArenaWorld(target.getWorld(), cfg)) {
             if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
-                deathmatchArena.recordPlaced(target);
+                deathmatchArena.recordBucketEmpty(target, event.getBlockClicked());
             }
             return;
         }
@@ -519,10 +520,30 @@ public final class MatchListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBucketFill(PlayerBucketFillEvent event) {
+        Player player = event.getPlayer();
+        Block block = event.getBlock();
+        PluginConfig cfg = plugin.pluginConfig();
+        if (isProtectedLobbyAction(player, block.getWorld(), cfg)) {
+            event.setCancelled(true);
+            return;
+        }
+        if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
+            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+                return;
+            }
+            if (!deathmatchArena.isPlayerPlaced(block)) {
+                event.setCancelled(true);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onLiquidFlow(BlockFromToEvent event) {
         if (matchEngine.isCustomDeathmatchActive()
             && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
-            deathmatchArena.recordPlaced(event.getToBlock());
+            Block to = event.getToBlock();
+            deathmatchArena.recordOriginal(to, to.getBlockData(), false);
         }
     }
 
@@ -530,7 +551,8 @@ public final class MatchListener implements Listener {
     public void onBlockForm(BlockFormEvent event) {
         if (matchEngine.isCustomDeathmatchActive()
             && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
-            deathmatchArena.recordPlaced(event.getBlock());
+            Block block = event.getBlock();
+            deathmatchArena.recordOriginal(block, block.getBlockData(), true);
         }
     }
 
@@ -584,7 +606,7 @@ public final class MatchListener implements Listener {
         }
         if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
             if (player == null || !(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
-                deathmatchArena.recordPlaced(block);
+                deathmatchArena.recordOriginal(block, block.getBlockData(), true);
             }
             return;
         }

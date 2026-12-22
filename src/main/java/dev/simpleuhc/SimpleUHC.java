@@ -93,7 +93,10 @@ public final class SimpleUHC extends JavaPlugin {
         matchEngine.startTicker();
         scoreboardService.reattachAll();
         matchHudService.reattachAll();
-        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> worldManager.prewarmStandby(pluginConfig), 40L);
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
+            deathmatchArena.recoverFromCrashIfNeeded(pluginConfig);
+            worldManager.prewarmStandby(pluginConfig);
+        }, 40L);
         getLogger().info("SimpleUHC enabled (Canvas/Folia region-threaded mode).");
     }
 
@@ -107,6 +110,9 @@ public final class SimpleUHC extends JavaPlugin {
         }
         if (matchHudService != null) {
             matchHudService.detachAll();
+        }
+        if (deathmatchArena != null && pluginConfig != null) {
+            deathmatchArena.flushRecoverySync(pluginConfig);
         }
         if (matchEngine != null) {
             matchEngine.shutdown();
