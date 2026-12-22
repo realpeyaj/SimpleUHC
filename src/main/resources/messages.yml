@@ -77,6 +77,9 @@ team:
   no-invite: "<red>No pending invite from that team.</red>"
   chat-format: "<aqua>[Team]</aqua> <white>{player}</white><dark_gray>:</dark_gray> <gray>{message}</gray>"
   chat-toggled: "<aqua>Team chat</aqua> <white>{state}</white><aqua>.</aqua>"
+  private-locked: "<red>{team} is private (invite-only).</red>"
+  leader-only: "<red>Only the team leader can change party privacy.</red>"
+  privacy-toggled: "<gray>Party privacy is now</gray> {state}<gray>.</gray>"
 
 scenarios:
   unknown: "<red>Unknown scenario:</red> <white>{name}</white>"

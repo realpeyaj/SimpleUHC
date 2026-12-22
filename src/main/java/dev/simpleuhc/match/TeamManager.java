@@ -20,11 +20,18 @@ public final class TeamManager {
     public static final class UhcTeam {
         private final String name;
         private UUID leader;
+        private final int preferredSlot;
+        private volatile boolean open = true;
         private final Set<UUID> members = ConcurrentHashMap.newKeySet();
 
         UhcTeam(String name, UUID leader) {
+            this(name, leader, 0);
+        }
+
+        UhcTeam(String name, UUID leader, int preferredSlot) {
             this.name = name;
             this.leader = leader;
+            this.preferredSlot = preferredSlot;
             this.members.add(leader);
         }
 
@@ -36,6 +43,14 @@ public final class TeamManager {
             return leader;
         }
 
+        public int preferredSlot() {
+            return preferredSlot;
+        }
+
+        public boolean isOpen() {
+            return open;
+        }
+
         public Set<UUID> members() {
             return Collections.unmodifiableSet(members);
         }
@@ -44,6 +59,16 @@ public final class TeamManager {
             return members.size();
         }
     }
+
+    public enum SlotJoinStatus {
+        CREATED,
+        JOINED,
+        ALREADY_IN,
+        LOCKED,
+        FULL
+    }
+
+    public record SlotJoinResult(SlotJoinStatus status, UhcTeam team) {}
 
     public record MatchBadge(int number, NamedTextColor color, String colorName) {}
 
@@ -72,6 +97,82 @@ public final class TeamManager {
 
     public Optional<UhcTeam> teamOf(UUID playerId) {
         return Optional.ofNullable(playerTeams.get(playerId));
+    }
+
+    public Optional<UhcTeam> teamBySlot(int slotNumber) {
+        if (slotNumber <= 0) {
+            return Optional.empty();
+        }
+        synchronized (teamLock) {
+            for (UhcTeam team : teamsByKey.values()) {
+                if (team.preferredSlot() == slotNumber) {
+                    return Optional.of(team);
+                }
+            }
+            return Optional.empty();
+        }
+    }
+
+    public static NamedTextColor colorForSlot(int slotNumber) {
+        int idx = Math.max(0, slotNumber - 1) % PALETTE.size();
+        return PALETTE.get(idx);
+    }
+
+    public SlotJoinResult joinOrClaimSlot(UUID playerId, int slotNumber, int maxTeamSize) {
+        if (slotNumber <= 0) {
+            return new SlotJoinResult(SlotJoinStatus.LOCKED, null);
+        }
+        synchronized (teamLock) {
+            UhcTeam current = playerTeams.get(playerId);
+            UhcTeam existing = null;
+            for (UhcTeam team : teamsByKey.values()) {
+                if (team.preferredSlot() == slotNumber) {
+                    existing = team;
+                    break;
+                }
+            }
+            if (existing != null) {
+                if (existing == current) {
+                    return new SlotJoinResult(SlotJoinStatus.ALREADY_IN, existing);
+                }
+                if (!existing.isOpen()) {
+                    return new SlotJoinResult(SlotJoinStatus.LOCKED, existing);
+                }
+                if (existing.size() >= maxTeamSize) {
+                    return new SlotJoinResult(SlotJoinStatus.FULL, existing);
+                }
+                if (current != null) {
+                    leaveLocked(playerId);
+                }
+                existing.members.add(playerId);
+                playerTeams.put(playerId, existing);
+                return new SlotJoinResult(SlotJoinStatus.JOINED, existing);
+            }
+
+            if (current != null) {
+                leaveLocked(playerId);
+            }
+            String baseName = "Team" + slotNumber;
+            String name = baseName;
+            while (teamsByKey.containsKey(name.toLowerCase())) {
+                name = name + "x";
+            }
+            UhcTeam created = new UhcTeam(name, playerId, slotNumber);
+            teamsByKey.put(name.toLowerCase(), created);
+            playerTeams.put(playerId, created);
+            return new SlotJoinResult(SlotJoinStatus.CREATED, created);
+        }
+    }
+
+    public Optional<Boolean> togglePrivacy(UUID playerId) {
+        synchronized (teamLock) {
+            UhcTeam team = playerTeams.get(playerId);
+            if (team == null || !team.leader().equals(playerId)) {
+                return Optional.empty();
+            }
+            team.open = !team.open;
+            return Optional.of(team.open);
+        }
     }
 
     public boolean areTeammates(UUID a, UUID b) {
@@ -137,19 +238,23 @@ public final class TeamManager {
 
     public Optional<UhcTeam> leave(UUID playerId) {
         synchronized (teamLock) {
-            UhcTeam team = playerTeams.remove(playerId);
-            teamChatToggled.remove(playerId);
-            if (team == null) {
-                return Optional.empty();
-            }
-            team.members.remove(playerId);
-            if (team.members.isEmpty()) {
-                teamsByKey.remove(team.name().toLowerCase());
-            } else if (team.leader.equals(playerId)) {
-                team.leader = team.members.iterator().next();
-            }
-            return Optional.of(team);
+            return leaveLocked(playerId);
         }
+    }
+
+    private Optional<UhcTeam> leaveLocked(UUID playerId) {
+        UhcTeam team = playerTeams.remove(playerId);
+        teamChatToggled.remove(playerId);
+        if (team == null) {
+            return Optional.empty();
+        }
+        team.members.remove(playerId);
+        if (team.members.isEmpty()) {
+            teamsByKey.remove(team.name().toLowerCase());
+        } else if (team.leader.equals(playerId)) {
+            team.leader = team.members.iterator().next();
+        }
+        return Optional.of(team);
     }
 
     public void handleQuit(UUID playerId) {
@@ -220,9 +325,31 @@ public final class TeamManager {
 
     public void assignMatchBadges(List<List<UUID>> groups) {
         matchBadges.clear();
+        Set<Integer> usedNumbers = new java.util.HashSet<>();
+        int[] assignedNumbers = new int[groups.size()];
+
+        // Preserve players' chosen colored banner slots first
         for (int i = 0; i < groups.size(); i++) {
-            NamedTextColor color = PALETTE.get(i % PALETTE.size());
-            MatchBadge badge = new MatchBadge(i + 1, color, color.toString());
+            List<UUID> group = groups.get(i);
+            if (group.isEmpty()) {
+                continue;
+            }
+            UhcTeam team = playerTeams.get(group.getFirst());
+            if (team != null && team.preferredSlot() > 0 && usedNumbers.add(team.preferredSlot())) {
+                assignedNumbers[i] = team.preferredSlot();
+            }
+        }
+        int nextFree = 1;
+        for (int i = 0; i < groups.size(); i++) {
+            int num = assignedNumbers[i];
+            if (num <= 0) {
+                while (!usedNumbers.add(nextFree)) {
+                    nextFree++;
+                }
+                num = nextFree++;
+            }
+            NamedTextColor color = colorForSlot(num);
+            MatchBadge badge = new MatchBadge(num, color, color.toString());
             for (UUID member : groups.get(i)) {
                 matchBadges.put(member, badge);
             }

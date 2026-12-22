@@ -163,4 +163,30 @@ final class MatchSystemsTest {
         assertEquals(2, worlds.minBonusStructures());
         assertEquals(List.of(123456789L, (long) "manila-uhc".hashCode()), worlds.seedPool());
     }
+
+    @Test
+    void bannerSlotsSupportOpenPrivatePartiesAndPreserveBadgeNumber() {
+        TeamManager teams = new TeamManager();
+        UUID leader = UUID.randomUUID();
+        UUID friend = UUID.randomUUID();
+        UUID stranger = UUID.randomUUID();
+
+        var created = teams.joinOrClaimSlot(leader, 5, 2);
+        assertEquals(TeamManager.SlotJoinStatus.CREATED, created.status());
+        assertTrue(created.team().isOpen());
+
+        // Lock banner slot #5 -> stranger cannot click-join, invited friend can
+        assertEquals(Boolean.FALSE, teams.togglePrivacy(leader).orElseThrow());
+        assertEquals(TeamManager.SlotJoinStatus.LOCKED, teams.joinOrClaimSlot(stranger, 5, 2).status());
+        assertTrue(teams.invite(friend, created.team()));
+        assertTrue(teams.acceptInvite(friend, created.team().name(), 2).isPresent());
+        assertTrue(teams.areTeammates(leader, friend));
+
+        // Match badge preserves chosen banner slot #5
+        var groups = teams.buildMatchGroups(List.of(leader, friend, stranger), 2);
+        teams.assignMatchBadges(groups);
+        assertEquals(5, teams.badgeOf(leader).orElseThrow().number());
+        assertEquals(5, teams.badgeOf(friend).orElseThrow().number());
+        assertEquals(1, teams.badgeOf(stranger).orElseThrow().number());
+    }
 }

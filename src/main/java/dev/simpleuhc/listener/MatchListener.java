@@ -14,6 +14,7 @@ import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.ui.SpectatorMenu;
+import dev.simpleuhc.ui.TeamMenu;
 import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.SupplyCrateManager;
@@ -106,6 +107,7 @@ public final class MatchListener implements Listener {
     private final MatchHudService matchHudService;
     private final SpectatorMenu spectatorMenu;
     private final HostMenu hostMenu;
+    private final TeamMenu teamMenu;
 
     public MatchListener(
         SimpleUHC plugin,
@@ -120,7 +122,8 @@ public final class MatchListener implements Listener {
         ScoreboardService scoreboardService,
         MatchHudService matchHudService,
         SpectatorMenu spectatorMenu,
-        HostMenu hostMenu
+        HostMenu hostMenu,
+        TeamMenu teamMenu
     ) {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
@@ -135,6 +138,7 @@ public final class MatchListener implements Listener {
         this.matchHudService = matchHudService;
         this.spectatorMenu = spectatorMenu;
         this.hostMenu = hostMenu;
+        this.teamMenu = teamMenu;
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -595,13 +599,20 @@ public final class MatchListener implements Listener {
             if (event.getWhoClicked() instanceof Player host && event.getRawSlot() >= 0 && event.getRawSlot() < event.getInventory().getSize()) {
                 hostMenu.handleClick(host, event.getInventory(), event.getRawSlot());
             }
+            return;
+        }
+        if (holder instanceof TeamMenu.Holder) {
+            event.setCancelled(true);
+            if (event.getWhoClicked() instanceof Player player && event.getRawSlot() >= 0 && event.getRawSlot() < event.getInventory().getSize()) {
+                teamMenu.handleClick(player, event.getInventory(), event.getRawSlot(), event.isRightClick());
+            }
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onMenuDrag(InventoryDragEvent event) {
         var holder = event.getInventory().getHolder();
-        if (holder instanceof SpectatorMenu.Holder || holder instanceof HostMenu.Holder) {
+        if (holder instanceof SpectatorMenu.Holder || holder instanceof HostMenu.Holder || holder instanceof TeamMenu.Holder) {
             event.setCancelled(true);
         }
     }

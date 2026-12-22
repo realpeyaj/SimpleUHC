@@ -99,17 +99,18 @@ public final class SimpleUHC extends JavaPlugin {
         this.matchHudService = new MatchHudService(this, matchEngine, teamManager, scenarioManager, staffManager);
         this.spectatorMenu = new SpectatorMenu(this, matchEngine, teamManager);
         this.hostMenu = new HostMenu(this, matchEngine, scenarioManager);
+        var teamMenu = new dev.simpleuhc.ui.TeamMenu(this, matchEngine, teamManager);
 
         var pm = Bukkit.getPluginManager();
         pm.registerEvents(new MatchListener(
             this, matchEngine, worldManager, deathmatchArena, supplyCrateManager, teamManager,
-            goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu, hostMenu
+            goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu, hostMenu, teamMenu
         ), this);
         pm.registerEvents(new ScenarioListener(this, matchEngine, scenarioManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
 
         registerCommand("uhc", new UhcCommand(this, matchEngine, scenarioManager, statsStore));
-        registerCommand("team", new TeamCommand(this, teamManager));
+        registerCommand("team", new TeamCommand(this, teamManager, teamMenu));
         registerCommand("staff", new StaffCommand(this, staffManager));
 
         if (pm.isPluginEnabled("PlaceholderAPI")) {

@@ -20,14 +20,16 @@ import java.util.stream.Collectors;
 
 public final class TeamCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBCOMMANDS = List.of("create", "invite", "accept", "leave", "chat", "info");
+    private static final List<String> SUBCOMMANDS = List.of("gui", "lock", "create", "invite", "accept", "leave", "chat", "info");
 
     private final SimpleUHC plugin;
     private final TeamManager teamManager;
+    private final dev.simpleuhc.ui.TeamMenu teamMenu;
 
-    public TeamCommand(SimpleUHC plugin, TeamManager teamManager) {
+    public TeamCommand(SimpleUHC plugin, TeamManager teamManager, dev.simpleuhc.ui.TeamMenu teamMenu) {
         this.plugin = plugin;
         this.teamManager = teamManager;
+        this.teamMenu = teamMenu;
     }
 
     @Override
@@ -43,18 +45,34 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         if (args.length == 0) {
-            player.sendMessage(msg.parse("<gray>Usage: /team <create|invite|accept|leave|chat|info></gray>"));
+            if (plugin.matchEngine().phase() != MatchPhase.LOBBY) {
+                msg.send(player, "queue.match-running");
+                return true;
+            }
+            teamMenu.open(player);
             return true;
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
         boolean locked = plugin.matchEngine().phase() != MatchPhase.LOBBY;
-        if (locked && (sub.equals("create") || sub.equals("invite") || sub.equals("accept") || sub.equals("leave"))) {
+        if (locked && (sub.equals("gui") || sub.equals("menu") || sub.equals("lock") || sub.equals("private") || sub.equals("open")
+            || sub.equals("create") || sub.equals("invite") || sub.equals("accept") || sub.equals("leave"))) {
             msg.send(player, "queue.match-running");
             return true;
         }
 
         switch (sub) {
+            case "gui", "menu" -> teamMenu.open(player);
+            case "lock", "private", "open" -> {
+                Optional<Boolean> nextOpen = teamManager.togglePrivacy(player.getUniqueId());
+                if (nextOpen.isEmpty()) {
+                    msg.send(player, "team.leader-only");
+                } else {
+                    msg.send(player, "team.privacy-toggled", Map.of(
+                        "state", nextOpen.get() ? "<green>Open</green>" : "<red>Private (Invite Only)</red>"
+                    ));
+                }
+            }
             case "create" -> {
                 String name = args.length >= 2 ? args[1] : player.getName();
                 Optional<TeamManager.UhcTeam> created = teamManager.createTeam(player.getUniqueId(), name);
