@@ -263,13 +263,14 @@ public final class MatchWorldManager {
         }
     }
 
-    public void activateForMatch(MatchWorlds worlds, PluginConfig config) {
+    public void activateForMatch(MatchWorlds worlds, PluginConfig config, boolean naturalRegen) {
         if (worlds == null || !plugin.isEnabled()) {
             return;
         }
         World overworld = worlds.overworld();
         overworld.setGameRule(GameRules.SPAWN_MOBS, true);
         overworld.setGameRule(GameRules.LOCATOR_BAR, false);
+        overworld.setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, naturalRegen);
         overworld.setTime(config.worlds().fixedTime());
         overworld.setGameRule(GameRules.ADVANCE_TIME, !config.worlds().alwaysDay());
         overworld.setStorm(false);
@@ -279,6 +280,7 @@ public final class MatchWorldManager {
         if (worlds.nether() != null) {
             worlds.nether().setGameRule(GameRules.SPAWN_MOBS, true);
             worlds.nether().setGameRule(GameRules.LOCATOR_BAR, false);
+            worlds.nether().setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, naturalRegen);
         }
     }
 

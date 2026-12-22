@@ -158,6 +158,34 @@ abstract class JdbcStatsStore implements StatsStore {
     }
 
     @Override
+    public CompletableFuture<Void> resetAllStats() {
+        if (closed) {
+            return CompletableFuture.completedFuture(null);
+        }
+        cache.clear();
+        dirty.clear();
+        versions.clear();
+        leaderboardCache = Map.of();
+        return CompletableFuture.runAsync(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 Statement st = conn.createStatement()) {
+                st.executeUpdate("DELETE FROM player_stats");
+                st.executeUpdate("DELETE FROM match_history");
+                try {
+                    st.executeUpdate("DELETE FROM sqlite_sequence WHERE name='match_history'");
+                } catch (SQLException ignored) {
+                    try {
+                        st.executeUpdate("ALTER TABLE match_history AUTO_INCREMENT = 1");
+                    } catch (SQLException ignoredAgain) {
+                    }
+                }
+            } catch (SQLException e) {
+                logger.log(Level.WARNING, "Failed to reset all stats", e);
+            }
+        }, ioExecutor).thenCompose(v -> refreshLeaderboards());
+    }
+
+    @Override
     public CompletableFuture<Void> flush(UUID uuid) {
         if (closed) {
             return CompletableFuture.completedFuture(null);

@@ -444,13 +444,17 @@ public final class DeathmatchArena {
      * once any pre-fight freeze finishes.
      */
     public void configureBorderForDeathmatch(Location center, PluginConfig config, boolean startShrinkNow) {
+        configureBorderForDeathmatch(center, config, startShrinkNow, config.rules().naturalRegeneration());
+    }
+
+    public void configureBorderForDeathmatch(Location center, PluginConfig config, boolean startShrinkNow, boolean naturalRegen) {
         World world = center.getWorld();
         if (world == null) {
             return;
         }
-        // Enforce UHC gamerules on the custom Deathmatch world (disables XP-bar player locator, natural regen, random mobs)
+        // Enforce UHC gamerules on the custom Deathmatch world (disables XP-bar player locator, random mobs)
         world.setGameRule(GameRules.LOCATOR_BAR, false);
-        world.setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, config.rules().naturalRegeneration());
+        world.setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, naturalRegen);
         world.setGameRule(GameRules.IMMEDIATE_RESPAWN, true);
         world.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
         world.setGameRule(GameRules.SPAWN_MOBS, false);

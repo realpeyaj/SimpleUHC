@@ -5,6 +5,7 @@ import dev.simpleuhc.match.MatchEngine;
 import dev.simpleuhc.world.OreBoostPopulator;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.enchantments.Enchantment;
@@ -14,10 +15,19 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.world.WorldInitEvent;
+import org.bukkit.inventory.EnchantingInventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 
 import java.util.List;
 
@@ -27,12 +37,14 @@ public final class ScenarioListener implements Listener {
     private final MatchEngine matchEngine;
     private final ScenarioManager scenarioManager;
     private final OreBoostPopulator oreBoostPopulator;
+    private final NamespacedKey autoLapisKey;
 
     public ScenarioListener(SimpleUHC plugin, MatchEngine matchEngine, ScenarioManager scenarioManager) {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
         this.scenarioManager = scenarioManager;
         this.oreBoostPopulator = new OreBoostPopulator(scenarioManager);
+        this.autoLapisKey = new NamespacedKey(plugin, "auto_lapis");
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -107,6 +119,90 @@ public final class ScenarioListener implements Listener {
         enchanted.addUnsafeEnchantment(Enchantment.EFFICIENCY, 3);
         enchanted.addUnsafeEnchantment(Enchantment.UNBREAKING, 1);
         event.getInventory().setResult(enchanted);
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onEnchantOpen(InventoryOpenEvent event) {
+        if (!(event.getInventory() instanceof EnchantingInventory inv)) {
+            return;
+        }
+        if (!(event.getPlayer() instanceof Player player)) {
+            return;
+        }
+        if (!matchEngine.isMatchWorld(player.getWorld()) || !scenarioManager.isActive(Scenario.AUTO_LAPIS)) {
+            return;
+        }
+        if (inv.getSecondary() == null || inv.getSecondary().getType().isAir()) {
+            inv.setSecondary(createAutoLapis());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEnchantClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory() instanceof EnchantingInventory inv)) {
+            return;
+        }
+        if (!isAutoLapis(inv.getSecondary())) {
+            return;
+        }
+        if (event.getRawSlot() == 1 || isAutoLapis(event.getCurrentItem()) || isAutoLapis(event.getCursor())) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getAction() == InventoryAction.COLLECT_TO_CURSOR
+            && event.getCursor() != null
+            && event.getCursor().getType() == Material.LAPIS_LAZULI) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEnchantDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory() instanceof EnchantingInventory inv
+            && isAutoLapis(inv.getSecondary())
+            && event.getRawSlots().contains(1)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEnchantItem(EnchantItemEvent event) {
+        if (!(event.getInventory() instanceof EnchantingInventory inv)) {
+            return;
+        }
+        if (!isAutoLapis(inv.getSecondary())) {
+            return;
+        }
+        Player enchanter = event.getEnchanter();
+        enchanter.getScheduler().run(plugin, task -> {
+            if (enchanter.isOnline() && enchanter.getOpenInventory().getTopInventory() == inv) {
+                inv.setSecondary(createAutoLapis());
+            }
+        }, null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onEnchantClose(InventoryCloseEvent event) {
+        if (event.getInventory() instanceof EnchantingInventory inv && isAutoLapis(inv.getSecondary())) {
+            inv.setSecondary(null);
+        }
+    }
+
+    private ItemStack createAutoLapis() {
+        ItemStack stack = new ItemStack(Material.LAPIS_LAZULI, 64);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.getPersistentDataContainer().set(autoLapisKey, PersistentDataType.BYTE, (byte) 1);
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    private boolean isAutoLapis(ItemStack stack) {
+        if (stack == null || stack.getType() != Material.LAPIS_LAZULI || !stack.hasItemMeta()) {
+            return false;
+        }
+        return stack.getItemMeta().getPersistentDataContainer().has(autoLapisKey, PersistentDataType.BYTE);
     }
 
     private static Material smeltedOre(Material type) {

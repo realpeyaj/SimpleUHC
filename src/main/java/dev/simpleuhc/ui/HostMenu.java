@@ -36,17 +36,24 @@ public final class HostMenu {
     private static final int SLOT_MODE = 10;
     private static final int SLOT_WORLD_SIZE = 11;
     private static final int SLOT_DM_SIZE = 12;
-    private static final int SLOT_CUTCLEAN = 13;
-    private static final int SLOT_HASTEY = 14;
-    private static final int SLOT_OREBOOST = 15;
+    private static final int SLOT_MAX_HEALTH = 13;
+    private static final int SLOT_NAT_REGEN = 14;
+    private static final int SLOT_HUNGER_DRAIN = 15;
     private static final int SLOT_CRATES = 16;
-    private static final int SLOT_DM_TOGGLE = 20;
-    private static final int SLOT_START_OR_SKIP = 22;
-    private static final int SLOT_STOP = 24;
+
+    private static final int SLOT_CUTCLEAN = 20;
+    private static final int SLOT_HASTEY = 21;
+    private static final int SLOT_OREBOOST = 22;
+    private static final int SLOT_AUTOLAPIS = 23;
+    private static final int SLOT_DM_TOGGLE = 24;
+
+    private static final int SLOT_START_OR_SKIP = 30;
+    private static final int SLOT_STOP = 32;
 
     private static final int[] WORLD_RADII = {350, 500, 650, 800};
     private static final int[] DM_RADII = {60, 80, 100, 120};
     private static final int[] TEAM_SIZES = {1, 2, 3, 4};
+    private static final int[] MAX_HEALTH_PRESETS = {20, 30, 40, 60};
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
@@ -61,7 +68,7 @@ public final class HostMenu {
     public void open(Player host) {
         Holder holder = new Holder();
         Component title = plugin.messages().parse("<dark_red><bold>UHC Host</bold></dark_red> <dark_gray>│</dark_gray> <gray>Match Controls</gray>");
-        Inventory inv = Bukkit.createInventory(holder, 27, title);
+        Inventory inv = Bukkit.createInventory(holder, 36, title);
         holder.inventory = inv;
         render(inv);
         host.getScheduler().run(plugin, task -> host.openInventory(inv), null);
@@ -89,6 +96,7 @@ public final class HostMenu {
                     plugin.teamManager().clearAll();
                 }
                 plugin.reloadPlugin();
+                matchEngine.refreshAllQueuedLobbyItems();
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_WORLD_SIZE -> {
@@ -114,6 +122,26 @@ public final class HostMenu {
                 plugin.reloadPlugin();
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
+            case SLOT_MAX_HEALTH -> {
+                int curHp = (int) Math.round(cfg.rules().maxHealth());
+                int nextHp = nextInCycle(MAX_HEALTH_PRESETS, curHp);
+                plugin.getConfig().set("rules.max-health", (double) nextHp);
+                plugin.saveConfig();
+                plugin.reloadPlugin();
+                plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
+            }
+            case SLOT_NAT_REGEN -> {
+                plugin.getConfig().set("rules.natural-regeneration", !cfg.rules().naturalRegeneration());
+                plugin.saveConfig();
+                plugin.reloadPlugin();
+                plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
+            }
+            case SLOT_HUNGER_DRAIN -> {
+                plugin.getConfig().set("rules.hunger-drain", !cfg.rules().hungerDrain());
+                plugin.saveConfig();
+                plugin.reloadPlugin();
+                plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
+            }
             case SLOT_CUTCLEAN -> {
                 scenarioManager.toggle(Scenario.CUTCLEAN);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
@@ -127,6 +155,10 @@ public final class HostMenu {
                 if (inLobby) {
                     plugin.worldManager().invalidateAndRewarmStandby(cfg);
                 }
+                plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
+            }
+            case SLOT_AUTOLAPIS -> {
+                scenarioManager.toggle(Scenario.AUTO_LAPIS);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_CRATES -> {
@@ -206,6 +238,31 @@ public final class HostMenu {
             )
         ));
 
+        boolean ongoing = matchEngine.phase() != MatchPhase.LOBBY;
+        String nextMatchHint = ongoing ? "<yellow>Applies to next match</yellow>" : "<gray>Click to change</gray>";
+
+        int maxHp = (int) Math.round(cfg.rules().maxHealth());
+        int hearts = maxHp / 2;
+        inv.setItem(SLOT_MAX_HEALTH, item(
+            Material.GOLDEN_APPLE,
+            "<red><bold>Max Health:</bold></red> <white>" + maxHp + " HP</white> <dark_gray>(" + hearts + "❤)</dark_gray>",
+            List.of("<gray>Click to cycle 20 / 30 / 40 / 60 HP</gray>", nextMatchHint)
+        ));
+
+        boolean natRegen = cfg.rules().naturalRegeneration();
+        inv.setItem(SLOT_NAT_REGEN, item(
+            Material.GLISTERING_MELON_SLICE,
+            "<green><bold>Natural Regen:</bold></green> " + stateTag(natRegen),
+            List.of("<gray>Vanilla health regeneration from hunger</gray>", nextMatchHint)
+        ));
+
+        boolean hungerDrain = cfg.rules().hungerDrain();
+        inv.setItem(SLOT_HUNGER_DRAIN, item(
+            Material.COOKED_BEEF,
+            "<gold><bold>Hunger Drain:</bold></gold> " + stateTag(hungerDrain),
+            List.of("<gray>Toggle hunger loss during matches</gray>", nextMatchHint)
+        ));
+
         boolean cutClean = scenarioManager.isActive(Scenario.CUTCLEAN);
         inv.setItem(SLOT_CUTCLEAN, item(
             Material.IRON_INGOT,
@@ -232,6 +289,13 @@ public final class HostMenu {
             Material.BEACON,
             "<yellow><bold>Supply Crates:</bold></yellow> " + stateTag(crates),
             List.of("<gray>Beacon drops in Meetup & Deathmatch</gray>", "<gray>Click to toggle</gray>")
+        ));
+
+        boolean autoLapis = scenarioManager.isActive(Scenario.AUTO_LAPIS);
+        inv.setItem(SLOT_AUTOLAPIS, item(
+            Material.LAPIS_LAZULI,
+            "<blue><bold>AutoLapis:</bold></blue> " + stateTag(autoLapis),
+            List.of("<gray>Enchanting tables auto-fill Lapis</gray>", "<gray>Click to toggle</gray>")
         ));
 
         boolean dmEnabled = cfg.deathmatch().enabled();

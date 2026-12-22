@@ -75,6 +75,7 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerFishEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -101,6 +102,8 @@ public final class MatchListener implements Listener {
 
     private final Map<UUID, Long> recentRespawnGuard = new ConcurrentHashMap<>();
     private final Map<UUID, Location> pendingSpectateTarget = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> spectatorBorderWarnCooldown = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lobbyItemClickCooldown = new ConcurrentHashMap<>();
 
     private final SimpleUHC plugin;
     private final MatchEngine matchEngine;
@@ -175,6 +178,8 @@ public final class MatchListener implements Listener {
         }
         recentRespawnGuard.remove(id);
         pendingSpectateTarget.remove(id);
+        spectatorBorderWarnCooldown.remove(id);
+        lobbyItemClickCooldown.remove(id);
     }
 
     @EventHandler(priority = EventPriority.LOW)
@@ -274,6 +279,7 @@ public final class MatchListener implements Listener {
                     matchEngine.safeTeleport(player, target, false);
                 }
                 player.setGameMode(GameMode.SPECTATOR);
+                matchEngine.applySpectatorNightVision(player);
             } else if (!matchEngine.isParticipantOrSpectator(id)) {
                 if (!worldManager.isLobbyWorld(player.getWorld(), cfg)) {
                     matchEngine.sendToLobby(player);
@@ -366,6 +372,11 @@ public final class MatchListener implements Listener {
         }
         if (!to.getWorld().getWorldBorder().isInside(to)) {
             event.setCancelled(true);
+            if (cause == PlayerTeleportEvent.TeleportCause.SPECTATE) {
+                Player p = event.getPlayer();
+                p.sendActionBar(plugin.messages().parse("<red>⚠ You cannot teleport outside the match border!</red>"));
+                plugin.sounds().play(p, SoundEffects.Cue.QUEUE_LEAVE);
+            }
         }
     }
 
@@ -520,16 +531,51 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onScatterFreeze(PlayerMoveEvent event) {
-        if (matchEngine.phase() != MatchPhase.SCATTERING && !matchEngine.isDeathmatchFrozen()) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        Location from = event.getFrom();
+        Location to = event.getTo();
+
+        if ((matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.isDeathmatchFrozen())
+            && matchEngine.isAlive(id)) {
+            if (from.getX() != to.getX() || from.getZ() != to.getZ()) {
+                event.setTo(from.setDirection(to.getDirection()));
+            }
             return;
         }
-        if (!matchEngine.isAlive(event.getPlayer().getUniqueId())) {
+
+        if (!event.hasChangedBlock() || !matchEngine.isSpectator(id) || to.getWorld() == null
+            || !matchEngine.isMatchWorld(to.getWorld())) {
             return;
         }
-        var from = event.getFrom();
-        var to = event.getTo();
-        if (from.getX() != to.getX() || from.getZ() != to.getZ()) {
-            event.setTo(from.setDirection(to.getDirection()));
+        var border = to.getWorld().getWorldBorder();
+        Location center = border.getCenter();
+        double half = border.getSize() / 2.0;
+        double dx = to.getX() - center.getX();
+        double dz = to.getZ() - center.getZ();
+        double maxAxis = Math.max(Math.abs(dx), Math.abs(dz));
+        long now = System.currentTimeMillis();
+
+        if (maxAxis > half + 1.5) {
+            double clamp = Math.max(2.0, half - 4.0);
+            double clampedX = center.getX() + Math.max(-clamp, Math.min(clamp, dx));
+            double clampedZ = center.getZ() + Math.max(-clamp, Math.min(clamp, dz));
+            event.setTo(new Location(to.getWorld(), clampedX, to.getY(), clampedZ, to.getYaw(), to.getPitch()));
+            if (now >= spectatorBorderWarnCooldown.getOrDefault(id, 0L)) {
+                spectatorBorderWarnCooldown.put(id, now + 2_500L);
+                player.sendActionBar(plugin.messages().parse("<red>⚠ You cannot fly outside the match border!</red>"));
+                player.sendMessage(plugin.messages().parse(
+                    "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <red>Stay inside the match border (±" + Math.round(half) + ").</red>"
+                ));
+                plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
+            }
+        } else if (half > 24.0 && maxAxis >= half - 12.0) {
+            if (now >= spectatorBorderWarnCooldown.getOrDefault(id, 0L)) {
+                spectatorBorderWarnCooldown.put(id, now + 3_500L);
+                player.sendActionBar(plugin.messages().parse(
+                    "<yellow>⚠ Approaching match border — stay inside ±" + Math.round(half) + "!</yellow>"
+                ));
+            }
         }
     }
 
@@ -639,6 +685,15 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onMenuClick(InventoryClickEvent event) {
+        if (matchEngine.isLobbyItem(event.getCurrentItem()) || matchEngine.isLobbyItem(event.getCursor())) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getHotbarButton() >= 0 && event.getWhoClicked() instanceof Player p
+            && matchEngine.isLobbyItem(p.getInventory().getItem(event.getHotbarButton()))) {
+            event.setCancelled(true);
+            return;
+        }
         var holder = event.getInventory().getHolder();
         if (holder instanceof SpectatorMenu.Holder) {
             event.setCancelled(true);
@@ -664,6 +719,10 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onMenuDrag(InventoryDragEvent event) {
+        if (matchEngine.isLobbyItem(event.getOldCursor())) {
+            event.setCancelled(true);
+            return;
+        }
         var holder = event.getInventory().getHolder();
         if (holder instanceof SpectatorMenu.Holder || holder instanceof HostMenu.Holder || holder instanceof TeamMenu.Holder) {
             event.setCancelled(true);
@@ -672,10 +731,56 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onSpectatorSwapShortcut(PlayerSwapHandItemsEvent event) {
+        if (matchEngine.isLobbyItem(event.getMainHandItem()) || matchEngine.isLobbyItem(event.getOffHandItem())) {
+            event.setCancelled(true);
+            return;
+        }
         Player player = event.getPlayer();
         if (player.getGameMode() == GameMode.SPECTATOR && matchEngine.isSpectator(player.getUniqueId())) {
             event.setCancelled(true);
             spectatorMenu.open(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    public void onLobbyHotbarItemUse(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        String actionId = matchEngine.lobbyItemAction(event.getItem());
+        if (actionId == null) {
+            return;
+        }
+        event.setCancelled(true);
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        long now = System.currentTimeMillis();
+        if (now < lobbyItemClickCooldown.getOrDefault(id, 0L)) {
+            return;
+        }
+        lobbyItemClickCooldown.put(id, now + 250L);
+
+        if (matchEngine.phase() != MatchPhase.LOBBY || !matchEngine.queue().contains(id)) {
+            matchEngine.clearQueuedLobbyItems(player);
+            return;
+        }
+        if (MatchEngine.LOBBY_ITEM_TEAM.equals(actionId)) {
+            teamMenu.open(player);
+        } else if (MatchEngine.LOBBY_ITEM_LEAVE.equals(actionId)) {
+            matchEngine.leaveQueue(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onLobbyItemEntityInteract(PlayerInteractEntityEvent event) {
+        Player p = event.getPlayer();
+        if (matchEngine.isLobbyItem(p.getInventory().getItemInMainHand())
+            || matchEngine.isLobbyItem(p.getInventory().getItemInOffHand())) {
+            event.setCancelled(true);
         }
     }
 
@@ -798,7 +903,7 @@ public final class MatchListener implements Listener {
         Player player = event.getPlayer();
         Block block = event.getBlock();
         PluginConfig cfg = plugin.pluginConfig();
-        if (goldenHeadRecipe.isGoldenHead(event.getItemInHand())) {
+        if (goldenHeadRecipe.isGoldenHead(event.getItemInHand()) || matchEngine.isLobbyItem(event.getItemInHand())) {
             event.setCancelled(true);
             return;
         }
@@ -1128,13 +1233,23 @@ public final class MatchListener implements Listener {
             if (cfg.lobby().protectWorld() && worldManager.isLobbyWorld(player.getWorld(), cfg)) {
                 event.setCancelled(true);
                 player.setFoodLevel(20);
+                return;
+            }
+            if (matchEngine.isMatchWorld(player.getWorld())
+                && matchEngine.phase().isActiveMatch()
+                && !matchEngine.activeMatchHungerDrain()
+                && event.getFoodLevel() < player.getFoodLevel()) {
+                event.setCancelled(true);
+                player.setFoodLevel(20);
+                player.setSaturation(20.0f);
             }
         }
     }
 
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onItemDrop(PlayerDropItemEvent event) {
-        if (isProtectedLobbyAction(event.getPlayer(), event.getPlayer().getWorld(), plugin.pluginConfig())) {
+        if (matchEngine.isLobbyItem(event.getItemDrop().getItemStack())
+            || isProtectedLobbyAction(event.getPlayer(), event.getPlayer().getWorld(), plugin.pluginConfig())) {
             event.setCancelled(true);
         }
     }

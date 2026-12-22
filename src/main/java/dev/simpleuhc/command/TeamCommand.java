@@ -71,6 +71,7 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
                     msg.send(player, "team.privacy-toggled", Map.of(
                         "state", nextOpen.get() ? "<green>Open</green>" : "<red>Private (Invite Only)</red>"
                     ));
+                    teamMenu.refreshAllOpen();
                 }
             }
             case "create" -> {
@@ -80,6 +81,8 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
                     msg.send(player, "team.already-in-team");
                 } else {
                     msg.send(player, "team.created", Map.of("team", created.get().name()));
+                    plugin.matchEngine().refreshQueuedLobbyItems(player);
+                    teamMenu.refreshAllOpen();
                 }
             }
             case "invite" -> {
@@ -121,6 +124,8 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
                     msg.send(player, "team.no-invite");
                 } else {
                     msg.send(player, "team.joined", Map.of("team", joined.get().name()));
+                    plugin.matchEngine().refreshQueuedLobbyItems(player);
+                    teamMenu.refreshAllOpen();
                 }
             }
             case "leave" -> {
@@ -129,6 +134,8 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
                     msg.send(player, "team.not-in-team");
                 } else {
                     msg.send(player, "team.left", Map.of("team", left.get().name()));
+                    plugin.matchEngine().refreshQueuedLobbyItems(player);
+                    teamMenu.refreshAllOpen();
                 }
             }
             case "chat" -> {

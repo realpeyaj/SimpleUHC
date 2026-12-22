@@ -13,27 +13,33 @@ import dev.simpleuhc.storage.EloCalculator;
 import dev.simpleuhc.storage.PlayerStats;
 import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.SoundEffects;
+import dev.simpleuhc.ui.TeamMenu;
 import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.ScatterPlanner;
 import dev.simpleuhc.world.SupplyCrateManager;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -112,7 +118,14 @@ public final class MatchEngine {
     private volatile double borderTargetDiameter;
     private volatile long borderLerpStartMillis;
     private volatile long borderLerpDurationMillis;
+    private volatile boolean activeMatchNaturalRegen = true;
+    private volatile double activeMatchMaxHealth = 20.0;
+    private volatile boolean activeMatchHungerDrain = true;
 
+    public static final String LOBBY_ITEM_TEAM = "team_selector";
+    public static final String LOBBY_ITEM_LEAVE = "leave_queue";
+
+    private final NamespacedKey lobbyItemKey;
     private ScheduledTask tickerTask;
 
     public MatchEngine(
@@ -135,6 +148,7 @@ public final class MatchEngine {
         this.combatLogger = combatLogger;
         this.statsStore = statsStore;
         this.discordWebhook = discordWebhook;
+        this.lobbyItemKey = new NamespacedKey(plugin, "lobby_item");
         this.displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
     }
 
@@ -353,6 +367,7 @@ public final class MatchEngine {
         }
         queue.add(id);
         queueJoinedAt.put(id, System.nanoTime());
+        giveQueuedLobbyItems(player);
         plugin.sounds().play(player, SoundEffects.Cue.QUEUE_JOIN);
         broadcastLobbyRaw("queue.broadcast-joined", Map.of(
             "player", player.getName(),
@@ -379,6 +394,7 @@ public final class MatchEngine {
                     }
                     queue.add(memberId);
                     queueJoinedAt.put(memberId, System.nanoTime());
+                    giveQueuedLobbyItems(member);
                     plugin.sounds().play(member, SoundEffects.Cue.QUEUE_JOIN);
                     broadcastLobbyRaw("queue.broadcast-joined", Map.of(
                         "player", member.getName(),
@@ -422,6 +438,7 @@ public final class MatchEngine {
         queueJoinedAt.remove(bumpCandidate);
         Player bumped = Bukkit.getPlayer(bumpCandidate);
         if (bumped != null && bumped.isOnline()) {
+            clearQueuedLobbyItems(bumped);
             plugin.sounds().play(bumped, SoundEffects.Cue.QUEUE_LEAVE);
             plugin.messages().send(bumped, "queue.bumped");
         }
@@ -438,12 +455,40 @@ public final class MatchEngine {
             }
             if (queue.remove(id)) {
                 queueJoinedAt.remove(id);
+                clearQueuedLobbyItems(player);
+                PluginConfig cfg = plugin.pluginConfig();
                 plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
                 broadcastLobbyRaw("queue.broadcast-left", Map.of(
                     "player", player.getName(),
                     "count", String.valueOf(queue.size()),
-                    "max", String.valueOf(plugin.pluginConfig().queue().maxPlayers())
+                    "max", String.valueOf(cfg.queue().maxPlayers())
                 ));
+
+                // Party leave sync: when the team leader leaves queue in team mode, pull queued teammates out too
+                if (cfg.queue().teamSize() > 1) {
+                    teamManager.teamOf(id).ifPresent(team -> {
+                        if (!team.leader().equals(id)) {
+                            return;
+                        }
+                        for (UUID memberId : team.members()) {
+                            if (memberId.equals(id) || !queue.remove(memberId)) {
+                                continue;
+                            }
+                            queueJoinedAt.remove(memberId);
+                            Player member = Bukkit.getPlayer(memberId);
+                            if (member != null && member.isOnline()) {
+                                clearQueuedLobbyItems(member);
+                                plugin.sounds().play(member, SoundEffects.Cue.QUEUE_LEAVE);
+                                broadcastLobbyRaw("queue.broadcast-left", Map.of(
+                                    "player", member.getName(),
+                                    "count", String.valueOf(queue.size()),
+                                    "max", String.valueOf(cfg.queue().maxPlayers())
+                                ));
+                            }
+                        }
+                    });
+                }
+
                 evaluateCountdown();
                 return true;
             }
@@ -534,6 +579,10 @@ public final class MatchEngine {
     public void removeFromQueueQuietly(UUID uuid) {
         if (queue.remove(uuid)) {
             queueJoinedAt.remove(uuid);
+            Player player = Bukkit.getPlayer(uuid);
+            if (player != null && player.isOnline()) {
+                clearQueuedLobbyItems(player);
+            }
             evaluateCountdown();
         }
     }
@@ -641,12 +690,10 @@ public final class MatchEngine {
         if (lobbyCountdown < 0) {
             return;
         }
-        if (lobbyCountdown == 30 || lobbyCountdown == 15 || lobbyCountdown == 10 || (lobbyCountdown <= 5 && lobbyCountdown >= 1)) {
-            broadcastQueue("queue.countdown", Map.of("seconds", String.valueOf(lobbyCountdown)));
-            if (lobbyCountdown <= 5) {
-                float pitchScale = 0.85f + ((6 - lobbyCountdown) * 0.12f);
-                plugin.sounds().playTo(queue, SoundEffects.Cue.COUNTDOWN, pitchScale);
-            }
+        if (lobbyCountdown <= 5 && lobbyCountdown >= 1) {
+            showCountdownTitle(queue, lobbyCountdown, "<gray>Match starting...</gray>");
+            float pitchScale = 0.85f + ((6 - lobbyCountdown) * 0.12f);
+            plugin.sounds().playTo(queue, SoundEffects.Cue.COUNTDOWN, pitchScale);
         }
         if (lobbyCountdown == 0) {
             lobbyCountdown = -1;
@@ -662,6 +709,9 @@ public final class MatchEngine {
         setPhase(MatchPhase.PREPARING);
         lobbyCountdown = -1;
         displayedBorderDiameter = cfg.border().initialDiameter();
+        activeMatchNaturalRegen = cfg.rules().naturalRegeneration();
+        activeMatchMaxHealth = cfg.rules().maxHealth();
+        activeMatchHungerDrain = cfg.rules().hungerDrain();
 
         boolean instant = worldManager.isStandbyReady();
         if (!instant) {
@@ -692,7 +742,7 @@ public final class MatchEngine {
                     return;
                 }
                 worldManager.consumeStandby(worlds);
-                worldManager.activateForMatch(worlds, plugin.pluginConfig());
+                worldManager.activateForMatch(worlds, plugin.pluginConfig(), activeMatchNaturalRegen);
                 this.matchWorlds = worlds;
                 broadcastQueue("match.world-ready", Map.of());
                 beginScatter(worlds.overworld());
@@ -832,6 +882,11 @@ public final class MatchEngine {
             finalHealApplied = true;
             applyFinalHeal();
         }
+        if (phaseRemainingSeconds <= 5 && phaseRemainingSeconds >= 1) {
+            showCountdownTitle(matchAudience(), phaseRemainingSeconds, "<gray>PvP enables soon...</gray>");
+            float pitch = 0.85f + ((6 - phaseRemainingSeconds) * 0.12f);
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.COUNTDOWN, pitch);
+        }
         if (phaseRemainingSeconds <= 0) {
             endGracePhase(cfg);
             return;
@@ -911,7 +966,7 @@ public final class MatchEngine {
             if (cfg.deathmatch().enabled()) {
                 waitingForDeathmatch = true;
                 phaseRemainingSeconds = cfg.deathmatch().delayAfterBorderSeconds();
-                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
+                showMatchTitle("<dark_red><bold>DEATHMATCH SOON</bold></dark_red>", "<gray>Starting in</gray> <yellow>" + phaseRemainingSeconds + "s</yellow>");
             }
             return;
         }
@@ -958,13 +1013,10 @@ public final class MatchEngine {
         }
 
         if (waitingForDeathmatch) {
-            if (phaseRemainingSeconds == 30 || phaseRemainingSeconds == 15 || phaseRemainingSeconds == 10
-                || (phaseRemainingSeconds <= 5 && phaseRemainingSeconds >= 1)) {
-                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
-                if (phaseRemainingSeconds <= 5) {
-                    float pitch = 0.85f + ((6 - phaseRemainingSeconds) * 0.12f);
-                    plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.COUNTDOWN, pitch);
-                }
+            if (phaseRemainingSeconds <= 5 && phaseRemainingSeconds >= 1) {
+                showCountdownTitle(matchAudience(), phaseRemainingSeconds, "<gray>Deathmatch starting...</gray>");
+                float pitch = 0.85f + ((6 - phaseRemainingSeconds) * 0.12f);
+                plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.COUNTDOWN, pitch);
             }
             if (phaseRemainingSeconds <= 0) {
                 waitingForDeathmatch = false;
@@ -981,7 +1033,7 @@ public final class MatchEngine {
             if (trigger > 0 && initialParticipantCount >= trigger * 3 && alive.size() <= trigger && alive.size() > 1) {
                 waitingForDeathmatch = true;
                 phaseRemainingSeconds = Math.min(30L, cfg.deathmatch().delayAfterBorderSeconds());
-                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
+                showMatchTitle("<dark_red><bold>DEATHMATCH SOON</bold></dark_red>", "<gray>Starting in</gray> <yellow>" + phaseRemainingSeconds + "s</yellow>");
                 return;
             }
         }
@@ -1016,7 +1068,7 @@ public final class MatchEngine {
             if (cfg.deathmatch().enabled()) {
                 waitingForDeathmatch = true;
                 phaseRemainingSeconds = cfg.deathmatch().delayAfterBorderSeconds();
-                broadcastMatch("match.deathmatch-countdown", Map.of("seconds", String.valueOf(phaseRemainingSeconds)));
+                showMatchTitle("<dark_red><bold>DEATHMATCH SOON</bold></dark_red>", "<gray>Starting in</gray> <yellow>" + phaseRemainingSeconds + "s</yellow>");
             }
         }
     }
@@ -1048,7 +1100,7 @@ public final class MatchEngine {
         if (useCustom) {
             Location center = deathmatchArena.getArenaCenter(cfg);
             deathmatchArena.clearTracking();
-            deathmatchArena.configureBorderForDeathmatch(center, cfg, startShrinkNow);
+            deathmatchArena.configureBorderForDeathmatch(center, cfg, startShrinkNow, activeMatchNaturalRegen);
 
             List<Location> spawns = DeathmatchArena.scatterSpawns(
                 center, Math.max(1, groups.size()), dm.spawnRadius(), dm.minSpawnDistance(), random
@@ -1289,6 +1341,7 @@ public final class MatchEngine {
         boolean wasQueued = queue.remove(id);
         queueJoinedAt.remove(id);
         if (wasQueued) {
+            clearQueuedLobbyItems(player);
             broadcastLobbyRaw("queue.broadcast-left", Map.of(
                 "player", player.getName(),
                 "count", String.valueOf(queue.size()),
@@ -1402,6 +1455,7 @@ public final class MatchEngine {
         boolean wasQueued = queue.remove(id);
         queueJoinedAt.remove(id);
         if (wasQueued) {
+            clearQueuedLobbyItems(player);
             broadcastLobbyRaw("queue.broadcast-left", Map.of(
                 "player", player.getName(),
                 "count", String.valueOf(queue.size()),
@@ -1542,6 +1596,8 @@ public final class MatchEngine {
                     }
                 } else if (cfg.lobby().resetPlayerOnJoin()) {
                     resetPlayerForLobby(player);
+                } else if (!queue.contains(id)) {
+                    clearQueuedLobbyItems(player);
                 }
             }, null, 5L);
         }
@@ -1599,6 +1655,11 @@ public final class MatchEngine {
 
             if (player.getGameMode() == GameMode.ADVENTURE) {
                 resetPlayerForMatch(player);
+            } else {
+                var maxHealthAttr = player.getAttribute(Attribute.MAX_HEALTH);
+                if (maxHealthAttr != null && Math.abs(maxHealthAttr.getBaseValue() - activeMatchMaxHealth) > 0.01) {
+                    maxHealthAttr.setBaseValue(activeMatchMaxHealth);
+                }
             }
 
             if (phase == MatchPhase.DEATHMATCH) {
@@ -2036,6 +2097,10 @@ public final class MatchEngine {
             if (!plugin.staffManager().isInStaffMode(player.getUniqueId())) {
                 player.setGameMode(GameMode.ADVENTURE);
             }
+            var maxHealthAttr = player.getAttribute(Attribute.MAX_HEALTH);
+            if (maxHealthAttr != null && Math.abs(maxHealthAttr.getBaseValue() - 20.0) > 0.01) {
+                maxHealthAttr.setBaseValue(20.0);
+            }
             resetVitals(player);
             player.getInventory().clear();
         }, null);
@@ -2137,10 +2202,23 @@ public final class MatchEngine {
         return false;
     }
 
+    public boolean activeMatchHungerDrain() {
+        return activeMatchHungerDrain;
+    }
+
+    public double activeMatchMaxHealth() {
+        return activeMatchMaxHealth;
+    }
+
     private void resetPlayerForMatch(Player player) {
         List<PluginConfig.StarterItem> starters = plugin.pluginConfig().match().starterItems();
+        double targetMaxHealth = activeMatchMaxHealth;
         player.getScheduler().run(plugin, task -> {
             player.setGameMode(GameMode.SURVIVAL);
+            var maxHealthAttr = player.getAttribute(Attribute.MAX_HEALTH);
+            if (maxHealthAttr != null) {
+                maxHealthAttr.setBaseValue(targetMaxHealth);
+            }
             resetVitals(player);
             player.getInventory().clear();
             for (PluginConfig.StarterItem item : starters) {
@@ -2155,8 +2233,139 @@ public final class MatchEngine {
             player.setGameMode(GameMode.SPECTATOR);
             if (!player.isDead()) {
                 resetVitals(player);
+                applySpectatorNightVision(player);
             }
         }, null);
+    }
+
+    public void applySpectatorNightVision(Player player) {
+        player.addPotionEffect(new PotionEffect(
+            PotionEffectType.NIGHT_VISION, PotionEffect.INFINITE_DURATION, 0, false, false, false
+        ));
+    }
+
+    public String lobbyItemAction(ItemStack stack) {
+        if (stack == null || stack.getType().isAir() || !stack.hasItemMeta()) {
+            return null;
+        }
+        return stack.getItemMeta().getPersistentDataContainer().get(lobbyItemKey, PersistentDataType.STRING);
+    }
+
+    public boolean isLobbyItem(ItemStack stack) {
+        return lobbyItemAction(stack) != null;
+    }
+
+    public void giveQueuedLobbyItems(Player player) {
+        UUID id = player.getUniqueId();
+        player.getScheduler().run(plugin, task -> {
+            if (!player.isOnline() || !queue.contains(id) || phase != MatchPhase.LOBBY
+                || plugin.staffManager().isInStaffMode(id)) {
+                return;
+            }
+            stripLobbyItemsNow(player);
+            PluginConfig cfg = plugin.pluginConfig();
+            if (cfg.queue().teamSize() > 1) {
+                Material bannerMat = teamManager.teamOf(id)
+                    .map(TeamManager.UhcTeam::preferredSlot)
+                    .filter(slot -> slot > 0)
+                    .map(TeamManager::colorForSlot)
+                    .map(TeamMenu::bannerForColor)
+                    .orElse(Material.RED_BANNER);
+                player.getInventory().setItem(0, buildLobbyItem(
+                    bannerMat,
+                    "<gold><bold>Team Selector</bold></gold> <dark_gray>(Right-Click)</dark_gray>",
+                    List.of("<gray>Pick a banner or manage your party</gray>"),
+                    LOBBY_ITEM_TEAM
+                ));
+            }
+            player.getInventory().setItem(8, buildLobbyItem(
+                Material.RED_BED,
+                "<red><bold>Leave Queue</bold></red> <dark_gray>(Right-Click)</dark_gray>",
+                List.of("<gray>Leave the UHC match queue</gray>"),
+                LOBBY_ITEM_LEAVE
+            ));
+        }, null);
+    }
+
+    public void clearQueuedLobbyItems(Player player) {
+        player.getScheduler().run(plugin, task -> {
+            if (player.isOnline()) {
+                stripLobbyItemsNow(player);
+            }
+        }, null);
+    }
+
+    public void refreshQueuedLobbyItems(Player player) {
+        if (queue.contains(player.getUniqueId()) && phase == MatchPhase.LOBBY) {
+            giveQueuedLobbyItems(player);
+        }
+    }
+
+    public void refreshAllQueuedLobbyItems() {
+        for (UUID id : queue) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null && p.isOnline()) {
+                giveQueuedLobbyItems(p);
+            }
+        }
+    }
+
+    private void stripLobbyItemsNow(Player player) {
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getSize(); i++) {
+            if (isLobbyItem(inv.getItem(i))) {
+                inv.setItem(i, null);
+            }
+        }
+        ItemStack[] armor = inv.getArmorContents();
+        boolean armorChanged = false;
+        for (int i = 0; i < armor.length; i++) {
+            if (isLobbyItem(armor[i])) {
+                armor[i] = null;
+                armorChanged = true;
+            }
+        }
+        if (armorChanged) {
+            inv.setArmorContents(armor);
+        }
+        if (isLobbyItem(inv.getItemInOffHand())) {
+            inv.setItemInOffHand(null);
+        }
+        if (isLobbyItem(player.getItemOnCursor())) {
+            player.setItemOnCursor(null);
+        }
+    }
+
+    private ItemStack buildLobbyItem(Material mat, String title, List<String> loreLines, String actionId) {
+        ItemStack stack = new ItemStack(mat);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.displayName(plugin.messages().parse(title).decoration(TextDecoration.ITALIC, false));
+            meta.lore(loreLines.stream()
+                .map(l -> plugin.messages().parse(l).decoration(TextDecoration.ITALIC, false))
+                .toList());
+            meta.getPersistentDataContainer().set(lobbyItemKey, PersistentDataType.STRING, actionId);
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    private void showCountdownTitle(Collection<UUID> recipients, long seconds, String subtitleRaw) {
+        if (!plugin.pluginConfig().lobby().titlesEnabled()) {
+            return;
+        }
+        String color = seconds <= 1 ? "<red>" : (seconds <= 3 ? "<gold>" : "<yellow>");
+        Title title = Title.title(
+            plugin.messages().parse(color + "<bold>" + seconds + "</bold>"),
+            plugin.messages().parse(subtitleRaw),
+            Title.Times.times(Duration.ZERO, Duration.ofMillis(850), Duration.ofMillis(150))
+        );
+        for (UUID id : recipients) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline()) {
+                player.showTitle(title);
+            }
+        }
     }
 
     private void resetVitals(Player player) {

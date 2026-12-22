@@ -57,6 +57,7 @@ public final class SimpleUHC extends JavaPlugin {
     private MatchHudService matchHudService;
     private SpectatorMenu spectatorMenu;
     private HostMenu hostMenu;
+    private dev.simpleuhc.ui.TeamMenu teamMenu;
     private DiscordWebhook discordWebhook;
     private SoundEffects soundEffects;
     private PlaceholderHook placeholderHook;
@@ -99,7 +100,7 @@ public final class SimpleUHC extends JavaPlugin {
         this.matchHudService = new MatchHudService(this, matchEngine, teamManager, scenarioManager, staffManager);
         this.spectatorMenu = new SpectatorMenu(this, matchEngine, teamManager);
         this.hostMenu = new HostMenu(this, matchEngine, scenarioManager);
-        var teamMenu = new dev.simpleuhc.ui.TeamMenu(this, matchEngine, teamManager);
+        this.teamMenu = new dev.simpleuhc.ui.TeamMenu(this, matchEngine, teamManager);
 
         var pm = Bukkit.getPluginManager();
         pm.registerEvents(new MatchListener(
@@ -253,6 +254,14 @@ public final class SimpleUHC extends JavaPlugin {
 
     public HostMenu hostMenu() {
         return hostMenu;
+    }
+
+    public dev.simpleuhc.ui.TeamMenu teamMenu() {
+        return teamMenu;
+    }
+
+    public GistStatsSync gistStatsSync() {
+        return gistStatsSync;
     }
 
     public TeamManager teamManager() {

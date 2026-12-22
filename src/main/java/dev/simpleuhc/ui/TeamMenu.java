@@ -84,7 +84,7 @@ public final class TeamMenu {
                 Optional<TeamManager.UhcTeam> cur = teamManager.teamOf(player.getUniqueId());
                 if (cur.isPresent() && cur.get().preferredSlot() == slotNum) {
                     handlePrivacyToggle(player);
-                    render(player, inv);
+                    refreshAllOpen();
                     return;
                 }
             }
@@ -93,10 +93,12 @@ public final class TeamMenu {
                 case CREATED -> {
                     plugin.sounds().play(player, SoundEffects.Cue.QUEUE_JOIN);
                     plugin.messages().send(player, "team.created", Map.of("team", "Team #" + slotNum));
+                    matchEngine.refreshQueuedLobbyItems(player);
                 }
                 case JOINED -> {
                     plugin.sounds().play(player, SoundEffects.Cue.QUEUE_JOIN);
                     plugin.messages().send(player, "team.joined", Map.of("team", "Team #" + slotNum));
+                    matchEngine.refreshQueuedLobbyItems(player);
                 }
                 case ALREADY_IN -> {
                     // Already in this banner slot
@@ -110,14 +112,14 @@ public final class TeamMenu {
                     plugin.messages().send(player, "team.full", Map.of("max", String.valueOf(maxTeamSize)));
                 }
             }
-            render(player, inv);
+            refreshAllOpen();
             return;
         }
 
         switch (rawSlot) {
             case SLOT_PRIVACY -> {
                 handlePrivacyToggle(player);
-                render(player, inv);
+                refreshAllOpen();
             }
             case SLOT_LEAVE -> {
                 Optional<TeamManager.UhcTeam> left = teamManager.leave(player.getUniqueId());
@@ -126,8 +128,9 @@ public final class TeamMenu {
                 } else {
                     plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
                     plugin.messages().send(player, "team.left", Map.of("team", left.get().name()));
+                    matchEngine.refreshQueuedLobbyItems(player);
                 }
-                render(player, inv);
+                refreshAllOpen();
             }
             case SLOT_REFRESH -> {
                 render(player, inv);
@@ -135,6 +138,20 @@ public final class TeamMenu {
             }
             default -> {
             }
+        }
+    }
+
+    public void refreshAllOpen() {
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            online.getScheduler().run(plugin, task -> {
+                if (!online.isOnline()) {
+                    return;
+                }
+                Inventory top = online.getOpenInventory().getTopInventory();
+                if (top.getHolder() instanceof Holder) {
+                    render(online, top);
+                }
+            }, null);
         }
     }
 
@@ -247,7 +264,7 @@ public final class TeamMenu {
         return Math.max(6, Math.min(MAX_BANNER_SLOTS, ideal));
     }
 
-    private static Material bannerForColor(NamedTextColor color) {
+    public static Material bannerForColor(NamedTextColor color) {
         if (color == NamedTextColor.GOLD) return Material.ORANGE_BANNER;
         if (color == NamedTextColor.AQUA) return Material.LIGHT_BLUE_BANNER;
         if (color == NamedTextColor.GREEN) return Material.LIME_BANNER;

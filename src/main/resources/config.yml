@@ -117,7 +117,9 @@ supply-crates:
   include-default-loot: true
 
 rules:
-  natural-regeneration: false
+  natural-regeneration: true
+  max-health: 20.0
+  hunger-drain: true
   apple-drop-rate: 0.025
   flint-drop-rate: 0.25
   nerf-strength-two: true
@@ -146,6 +148,7 @@ scenarios:
     - cutclean
     - hasteyboys
     - oreboost
+    - autolapis
 
 lobby:
   protect-world: true

@@ -119,7 +119,7 @@ public final class SpectatorMenu {
             if (!target.isOnline()) {
                 return;
             }
-            spectator.teleportAsync(target.getLocation().clone());
+            matchEngine.safeTeleport(spectator, target.getLocation().clone(), false);
         }, null);
     }
 
@@ -127,7 +127,7 @@ public final class SpectatorMenu {
         UUID id = target.getUniqueId();
         ItemStack head = new ItemStack(Material.PLAYER_HEAD);
         if (head.getItemMeta() instanceof SkullMeta meta) {
-            meta.setOwningPlayer(target);
+            meta.setPlayerProfile(target.getPlayerProfile());
             String prefix = teamManager.badgeOf(id)
                 .map(b -> tagCfg.format()
                     .replace("{color}", b.colorName())

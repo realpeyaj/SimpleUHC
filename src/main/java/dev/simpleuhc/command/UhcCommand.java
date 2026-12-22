@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "tp", "host", "start", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "top", "history", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "tp", "host", "start", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "resetstats", "top", "history", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
     );
     private static final List<String> MODE_PRESETS = List.of("solo", "duo", "trio", "squad", "to2", "to3", "to4");
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
@@ -144,6 +144,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             case "crate" -> handleCrate(sender, args, msg);
             case "scenarios" -> handleScenarios(sender, args, msg);
             case "stats" -> handleStats(sender, args, msg);
+            case "resetstats" -> handleResetStats(sender, args, msg);
             case "top" -> handleTop(sender, msg);
             case "history" -> handleHistory(sender, msg);
             case "setlobby" -> {
@@ -186,6 +187,33 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             default -> sender.sendMessage(msg.parse("<red>Unknown subcommand.</red> <gray>Try /uhc join</gray>"));
         }
         return true;
+    }
+
+    private void handleResetStats(CommandSender sender, String[] args, Messages msg) {
+        if (!sender.hasPermission("simpleuhc.admin")) {
+            msg.send(sender, "general.no-permission");
+            return;
+        }
+        if (matchEngine.phase() != MatchPhase.LOBBY) {
+            msg.send(sender, "queue.match-running");
+            return;
+        }
+        if (args.length < 2 || !args[1].equalsIgnoreCase("confirm")) {
+            sender.sendMessage(msg.parse(
+                "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <yellow>This wipes ALL player stats and match history. Run</yellow> <white>/uhc resetstats confirm</white> <yellow>to proceed.</yellow>"
+            ));
+            return;
+        }
+        statsStore.resetAllStats().thenRun(() -> {
+            if (plugin.gistStatsSync() != null) {
+                plugin.gistStatsSync().pushNow();
+            }
+            Bukkit.getGlobalRegionScheduler().run(plugin, t ->
+                sender.sendMessage(msg.parse(
+                    "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <green>All player stats and match history have been reset.</green>"
+                ))
+            );
+        });
     }
 
     private void handleStart(CommandSender sender, String[] args, Messages msg) {
@@ -234,6 +262,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             plugin.teamManager().clearAll();
         }
         plugin.reloadPlugin();
+        matchEngine.refreshAllQueuedLobbyItems();
         String label = teamSize <= 1 ? "Solo" : "To" + teamSize;
         sender.sendMessage(msg.parse(
             "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <green>Mode set to</green> <aqua>" + label + "</aqua><green>.</green>"
@@ -752,6 +781,9 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 .map(StatsStore.LeaderboardCategory::id)
                 .filter(id -> id.startsWith(prefix))
                 .toList();
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("resetstats")) {
+            return List.of("confirm");
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("debug")) {
             return List.of("prewarm");

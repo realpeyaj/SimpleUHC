@@ -162,6 +162,8 @@ public record PluginConfig(
 
     public record Rules(
         boolean naturalRegeneration,
+        double maxHealth,
+        boolean hungerDrain,
         double appleDropRate,
         double flintDropRate,
         boolean nerfStrengthTwo,
@@ -463,7 +465,9 @@ public record PluginConfig(
         );
 
         var rules = new Rules(
-            cfg.getBoolean("rules.natural-regeneration", false),
+            cfg.getBoolean("rules.natural-regeneration", true),
+            clamp(cfg.getDouble("rules.max-health", 20.0), 2.0, 200.0),
+            cfg.getBoolean("rules.hunger-drain", true),
             clamp(cfg.getDouble("rules.apple-drop-rate", 0.025), 0.0, 1.0),
             clamp(cfg.getDouble("rules.flint-drop-rate", 0.25), 0.0, 1.0),
             cfg.getBoolean("rules.nerf-strength-two", true),
