@@ -253,8 +253,14 @@ storage:
     use-ssl: false
 
 web-dashboard:
-  # Optional built-in read-only stats web UI (ideal for Jexactyl / Pterodactyl extra port allocations)
+  # Optional built-in read-only stats web UI (direct http://<ip>:<port>)
   enabled: false
   bind-address: "0.0.0.0"
   port: 8080
   title: "UHC Statistics"
+  # Outbound GitHub Gist sync (for static Vercel hosting behind strict game-host firewalls)
+  gist-sync:
+    enabled: false
+    gist-id: ""
+    github-token: ""
+    interval-seconds: 60

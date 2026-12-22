@@ -297,7 +297,7 @@ public final class WebDashboardServer {
         }
     }
 
-    private static void appendPlayerJson(StringBuilder sb, PlayerStats p) {
+    static void appendPlayerJson(StringBuilder sb, PlayerStats p) {
         sb.append('{')
             .append("\"uuid\":").append(jsonStr(p.uuid().toString())).append(',')
             .append("\"name\":").append(jsonStr(p.lastKnownName())).append(',')
@@ -312,7 +312,7 @@ public final class WebDashboardServer {
             .append('}');
     }
 
-    private static String jsonStr(String value) {
+    static String jsonStr(String value) {
         if (value == null) {
             return "\"\"";
         }

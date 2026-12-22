@@ -220,6 +220,30 @@ abstract class JdbcStatsStore implements StatsStore {
     }
 
     @Override
+    public CompletableFuture<List<PlayerStats>> allPlayers(int limit) {
+        if (closed) {
+            return CompletableFuture.completedFuture(List.of());
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 1000));
+        return CompletableFuture.supplyAsync(() -> {
+            List<PlayerStats> results = new ArrayList<>(Math.min(safeLimit, 128));
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                     "SELECT * FROM player_stats ORDER BY elo DESC, wins DESC LIMIT ?")) {
+                ps.setInt(1, safeLimit);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        results.add(readRow(rs));
+                    }
+                }
+            } catch (SQLException e) {
+                logger.log(Level.WARNING, "Failed to export player stats snapshot", e);
+            }
+            return results;
+        }, ioExecutor);
+    }
+
+    @Override
     public CompletableFuture<java.util.Optional<PlayerStats>> findByName(String name) {
         if (closed || name == null || name.isBlank()) {
             return CompletableFuture.completedFuture(java.util.Optional.empty());

@@ -41,7 +41,11 @@ public record PluginConfig(
         boolean enabled,
         String bindAddress,
         int port,
-        String title
+        String title,
+        boolean gistSyncEnabled,
+        String gistId,
+        String githubToken,
+        long gistIntervalSeconds
     ) {}
 
     public record Storage(
@@ -545,7 +549,11 @@ public record PluginConfig(
             cfg.getBoolean("web-dashboard.enabled", false),
             cfg.getString("web-dashboard.bind-address", "0.0.0.0"),
             Math.max(1024, Math.min(65535, cfg.getInt("web-dashboard.port", 8080))),
-            cfg.getString("web-dashboard.title", "UHC Statistics")
+            cfg.getString("web-dashboard.title", "UHC Statistics"),
+            cfg.getBoolean("web-dashboard.gist-sync.enabled", false),
+            cfg.getString("web-dashboard.gist-sync.gist-id", "").trim(),
+            cfg.getString("web-dashboard.gist-sync.github-token", "").trim(),
+            Math.max(15L, cfg.getLong("web-dashboard.gist-sync.interval-seconds", 60L))
         );
         return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, discord, storage, webDashboard);
     }

@@ -26,6 +26,7 @@ import dev.simpleuhc.ui.PlaceholderHook;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.ui.SpectatorMenu;
+import dev.simpleuhc.web.GistStatsSync;
 import dev.simpleuhc.web.WebDashboardServer;
 import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
@@ -61,6 +62,7 @@ public final class SimpleUHC extends JavaPlugin {
     private PlaceholderHook placeholderHook;
     private SimpleUhcApi publicApi;
     private WebDashboardServer webDashboardServer;
+    private GistStatsSync gistStatsSync;
     private io.papermc.paper.threadedregions.scheduler.ScheduledTask leaderboardRefreshTask;
 
     @Override
@@ -120,6 +122,8 @@ public final class SimpleUHC extends JavaPlugin {
 
         this.webDashboardServer = new WebDashboardServer(this, matchEngine, statsStore);
         this.webDashboardServer.applyConfig(pluginConfig.webDashboard());
+        this.gistStatsSync = new GistStatsSync(this, matchEngine, statsStore);
+        this.gistStatsSync.applyConfig(pluginConfig.webDashboard());
 
         matchEngine.startTicker();
         scoreboardService.reattachAll();
@@ -143,6 +147,10 @@ public final class SimpleUHC extends JavaPlugin {
         if (webDashboardServer != null) {
             webDashboardServer.stop();
             webDashboardServer = null;
+        }
+        if (gistStatsSync != null) {
+            gistStatsSync.stop();
+            gistStatsSync = null;
         }
         if (publicApi != null) {
             Bukkit.getServicesManager().unregister(SimpleUhcApi.class, publicApi);
@@ -196,6 +204,9 @@ public final class SimpleUHC extends JavaPlugin {
         this.matchHudService.reattachAll();
         if (this.webDashboardServer != null) {
             this.webDashboardServer.applyConfig(pluginConfig.webDashboard());
+        }
+        if (this.gistStatsSync != null) {
+            this.gistStatsSync.applyConfig(pluginConfig.webDashboard());
         }
     }
 
