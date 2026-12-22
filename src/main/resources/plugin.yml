@@ -10,7 +10,7 @@ softdepend: [PlaceholderAPI, Worlds, TAB, FancyNpcs, FancyHolograms]
 commands:
   uhc:
     description: Manage UHC queue, matches, scenarios, and admin controls.
-    usage: /uhc <join|leave|toggle|spectate|tp|host|start|stop|skip|mode|size|crate|scenarios|stats|top|history|setlobby|setdeathmatch|npc|holo|reload|debug>
+    usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|history>
     aliases: [simpleuhc]
   team:
     description: Manage UHC teams and team chat.

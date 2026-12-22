@@ -53,7 +53,10 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         Messages msg = plugin.messages();
         if (args.length == 0) {
-            sender.sendMessage(msg.parse("<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>/uhc <join|leave|toggle|spectate|tp|host|start|stop|skip|mode|size|crate|scenarios|stats|top|history|npc|holo|reload|debug></gray>"));
+            String visible = SUBCOMMANDS.stream()
+                .filter(s -> canUseSubcommand(sender, s))
+                .collect(java.util.stream.Collectors.joining("|"));
+            sender.sendMessage(msg.parse("<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <gray>/uhc <" + visible + "></gray>"));
             return true;
         }
 
@@ -729,76 +732,100 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(msg.parse("<gray>Deathmatch:</gray> <white>" + dmMode + "</white> <dark_gray>|</dark_gray> <gray>Scenarios:</gray> <white>" + scenarioManager.formatActiveList() + "</white>"));
     }
 
+    private boolean canUseSubcommand(CommandSender sender, String sub) {
+        return switch (sub) {
+            case "join", "leave", "toggle", "spectate", "scenarios", "stats", "top", "history" -> true;
+            case "tp" -> sender.hasPermission("simpleuhc.staff")
+                || (sender instanceof Player p && matchEngine.isSpectator(p.getUniqueId()));
+            case "debug" -> sender.hasPermission("simpleuhc.staff");
+            case "host", "start", "stop", "skip", "mode", "size" -> sender.hasPermission("simpleuhc.host");
+            case "crate", "resetstats", "setlobby", "setdeathmatch", "npc", "holo", "reload" -> sender.hasPermission("simpleuhc.admin");
+            default -> false;
+        };
+    }
+
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String[] args) {
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return SUBCOMMANDS.stream().filter(s -> s.startsWith(prefix)).toList();
+            return SUBCOMMANDS.stream()
+                .filter(s -> canUseSubcommand(sender, s) && s.startsWith(prefix))
+                .toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("scenarios")) {
-            return List.of("toggle");
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        if (!canUseSubcommand(sender, sub)) {
+            return List.of();
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("scenarios") && args[1].equalsIgnoreCase("toggle")) {
+        if (args.length == 2 && sub.equals("scenarios")) {
+            return sender.hasPermission("simpleuhc.host") && "toggle".startsWith(args[1].toLowerCase(Locale.ROOT))
+                ? List.of("toggle")
+                : List.of();
+        }
+        if (args.length == 3 && sub.equals("scenarios") && args[1].equalsIgnoreCase("toggle")
+            && sender.hasPermission("simpleuhc.host")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
             return Arrays.stream(Scenario.values()).map(Scenario::id).filter(id -> id.startsWith(prefix)).toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("start")) {
-            return List.of("force");
+        if (args.length == 2 && sub.equals("start")) {
+            return "force".startsWith(args[1].toLowerCase(Locale.ROOT)) ? List.of("force") : List.of();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("mode")) {
+        if (args.length == 2 && sub.equals("mode")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return MODE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("size")) {
+        if (args.length == 2 && sub.equals("size")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return SIZE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("size")
+        if (args.length == 3 && sub.equals("size")
             && (args[1].equalsIgnoreCase("dm") || args[1].equalsIgnoreCase("deathmatch"))) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
             return DM_SIZE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("crate")) {
+        if (args.length == 2 && sub.equals("crate")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return List.of("addhand", "list", "remove", "spawn").stream().filter(s -> s.startsWith(prefix)).toList();
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("crate") && args[1].equalsIgnoreCase("remove")) {
+        if (args.length == 3 && sub.equals("crate") && args[1].equalsIgnoreCase("remove")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
             return plugin.supplyCrates().listCustomEntries().stream()
                 .map(dev.simpleuhc.world.SupplyCrateManager.LootEntry::id)
                 .filter(id -> id.startsWith(prefix))
                 .toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
-            return List.of("create", "remove");
+        if (args.length == 2 && sub.equals("npc")) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return List.of("create", "remove").stream().filter(s -> s.startsWith(prefix)).toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("holo")) {
-            return List.of("create", "remove");
+        if (args.length == 2 && sub.equals("holo")) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return List.of("create", "remove").stream().filter(s -> s.startsWith(prefix)).toList();
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("holo") && args[1].equalsIgnoreCase("create")) {
+        if (args.length == 3 && sub.equals("holo") && args[1].equalsIgnoreCase("create")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
             return Arrays.stream(StatsStore.LeaderboardCategory.values())
                 .map(StatsStore.LeaderboardCategory::id)
                 .filter(id -> id.startsWith(prefix))
                 .toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("resetstats")) {
-            return List.of("confirm");
+        if (args.length == 2 && sub.equals("resetstats")) {
+            return "confirm".startsWith(args[1].toLowerCase(Locale.ROOT)) ? List.of("confirm") : List.of();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("debug")) {
-            return List.of("prewarm");
+        if (args.length == 2 && sub.equals("debug")) {
+            return "prewarm".startsWith(args[1].toLowerCase(Locale.ROOT)) ? List.of("prewarm") : List.of();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("stats")) {
+        if (args.length == 2 && sub.equals("stats")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             var list = new java.util.ArrayList<String>();
-            if ("reset".startsWith(prefix)) {
+            if (sender.hasPermission("simpleuhc.admin") && "reset".startsWith(prefix)) {
                 list.add("reset");
             }
             Bukkit.getOnlinePlayers().stream().map(Player::getName)
                 .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).forEach(list::add);
             return list;
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("stats") && args[1].equalsIgnoreCase("reset")) {
+        if (args.length == 3 && sub.equals("stats") && args[1].equalsIgnoreCase("reset")
+            && sender.hasPermission("simpleuhc.admin")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
             return Bukkit.getOnlinePlayers().stream().map(Player::getName)
                 .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
