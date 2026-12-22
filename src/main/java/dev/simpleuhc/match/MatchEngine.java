@@ -711,9 +711,12 @@ public final class MatchEngine {
             random
         );
 
+        int scatterHalfRadius = Math.max(16, (int) Math.floor(cfg.border().initialDiameter() / 2.0) - cfg.match().scatterMarginFromBorder());
         List<CompletableFuture<Location>> surfaceFutures = new ArrayList<>(points.size());
         for (ScatterPlanner.Point2D point : points) {
-            surfaceFutures.add(worldManager.resolveSafeSurface(overworld, point.x(), point.z()));
+            surfaceFutures.add(worldManager.resolveSafeLandSurface(
+                overworld, point.x(), point.z(), scatterHalfRadius, cfg.worlds().rejectedCenterBiomes()
+            ));
         }
 
         CompletableFuture.allOf(surfaceFutures.toArray(CompletableFuture[]::new)).whenComplete((ignored, err) ->
@@ -1235,7 +1238,8 @@ public final class MatchEngine {
                     broadcastMatch("match.nether-evacuated", Map.of());
                 }
                 ScatterPlanner.Point2D point = ScatterPlanner.generatePoints(1, safeDiameter, 20, 16, random).getFirst();
-                worldManager.resolveSafeSurface(overworld, point.x(), point.z())
+                int half = Math.max(16, (int) Math.floor(safeDiameter / 2.0) - 20);
+                worldManager.resolveSafeLandSurface(overworld, point.x(), point.z(), half, plugin.pluginConfig().worlds().rejectedCenterBiomes())
                     .thenAccept(player::teleportAsync);
             }, null);
         }
@@ -1572,7 +1576,9 @@ public final class MatchEngine {
             if (inWrongWorld) {
                 double safeDiameter = Math.max(60.0, currentBorderDiameter() * 0.6);
                 ScatterPlanner.Point2D pt = ScatterPlanner.generatePoints(1, safeDiameter, 16, 8, random).getFirst();
-                worldManager.resolveSafeSurface(overworld, pt.x(), pt.z()).thenAccept(player::teleportAsync);
+                int half = Math.max(16, (int) Math.floor(safeDiameter / 2.0) - 16);
+                worldManager.resolveSafeLandSurface(overworld, pt.x(), pt.z(), half, cfg.worlds().rejectedCenterBiomes())
+                    .thenAccept(player::teleportAsync);
                 return;
             }
 
@@ -1926,6 +1932,8 @@ public final class MatchEngine {
         player.setFoodLevel(20);
         player.setSaturation(20.0f);
         player.setFireTicks(0);
+        player.setFallDistance(0.0f);
+        player.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
         player.setLevel(0);
         player.setExp(0.0f);
         player.getActivePotionEffects().forEach(effect -> player.removePotionEffect(effect.getType()));

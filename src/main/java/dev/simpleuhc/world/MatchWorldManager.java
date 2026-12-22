@@ -820,6 +820,193 @@ public final class MatchWorldManager {
     }
 
     /**
+     * Resolves a safe, dry, solid-land surface spawn near {@code (initialX, initialZ)}.
+     * Rejects oceans, rivers, lakes, lava, hazards, and 1-block spires by nudging inside the chunk
+     * and retrying alternative in-border coordinates before falling back to {@code (0, 0)}.
+     */
+    public CompletableFuture<Location> resolveSafeLandSurface(
+        World world,
+        int initialX,
+        int initialZ,
+        int searchHalfRadius,
+        List<String> rejectedBiomes
+    ) {
+        CompletableFuture<Location> future = new CompletableFuture<>();
+        int safeHalf = Math.max(16, searchHalfRadius);
+        attemptResolveLandSurface(world, initialX, initialZ, safeHalf, rejectedBiomes, 0, future);
+        return future;
+    }
+
+    private void attemptResolveLandSurface(
+        World world,
+        int x,
+        int z,
+        int safeHalf,
+        List<String> rejectedBiomes,
+        int attempt,
+        CompletableFuture<Location> future
+    ) {
+        if (!plugin.isEnabled()) {
+            future.complete(new Location(world, x + 0.5, 80.0, z + 0.5));
+            return;
+        }
+        int cx = x >> 4;
+        int cz = z >> 4;
+        world.getChunkAtAsync(cx, cz, true).whenComplete((chunk, err) -> {
+            if (err != null) {
+                if (attempt < 10) {
+                    retryLandSurface(world, safeHalf, rejectedBiomes, attempt + 1, future);
+                } else {
+                    resolveSafeSurface(world, 0, 0).whenComplete((loc, e2) -> {
+                        if (e2 != null) future.completeExceptionally(e2);
+                        else future.complete(loc);
+                    });
+                }
+                return;
+            }
+            Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
+                Location found = findSafeLandInChunk(world, x, z, cx, cz, rejectedBiomes);
+                if (found != null) {
+                    future.complete(found);
+                    return;
+                }
+                if (attempt < 10) {
+                    retryLandSurface(world, safeHalf, rejectedBiomes, attempt + 1, future);
+                } else {
+                    resolveSafeSurface(world, 0, 0).whenComplete((loc, e2) -> {
+                        if (e2 != null) future.completeExceptionally(e2);
+                        else future.complete(loc);
+                    });
+                }
+            });
+        });
+    }
+
+    private void retryLandSurface(
+        World world,
+        int safeHalf,
+        List<String> rejectedBiomes,
+        int nextAttempt,
+        CompletableFuture<Location> future
+    ) {
+        int nx = ThreadLocalRandom.current().nextInt(-safeHalf, safeHalf + 1);
+        int nz = ThreadLocalRandom.current().nextInt(-safeHalf, safeHalf + 1);
+        attemptResolveLandSurface(world, nx, nz, safeHalf, rejectedBiomes, nextAttempt, future);
+    }
+
+    private Location findSafeLandInChunk(World world, int prefX, int prefZ, int cx, int cz, List<String> rejectedBiomes) {
+        int baseX = cx << 4;
+        int baseZ = cz << 4;
+        int[][] candidates = {
+            {prefX, prefZ},
+            {baseX + 4, baseZ + 4},
+            {baseX + 11, baseZ + 11},
+            {baseX + 4, baseZ + 11},
+            {baseX + 11, baseZ + 4}
+        };
+        for (int[] c : candidates) {
+            int bx = c[0];
+            int bz = c[1];
+            int y = descendToSurfaceY(world, bx, bz);
+            if (y <= world.getMinHeight() + 1) {
+                continue;
+            }
+            Biome biome = world.getBiome(bx, y, bz);
+            if (isRejectedBiome(biome, rejectedBiomes)) {
+                continue;
+            }
+            Block surface = world.getBlockAt(bx, y, bz);
+            if (!isSafeLandMaterial(surface.getType())) {
+                continue;
+            }
+            Block feet = world.getBlockAt(bx, y + 1, bz);
+            Block head = world.getBlockAt(bx, y + 2, bz);
+            if (feet.isLiquid() || head.isLiquid()) {
+                continue;
+            }
+            if (!isClearableHeadroom(feet.getType()) || !isClearableHeadroom(head.getType())) {
+                continue;
+            }
+            if (!hasStableNeighbors(world, bx, y, bz)) {
+                continue;
+            }
+            if (!feet.getType().isAir()) {
+                feet.setType(Material.AIR, false);
+            }
+            if (!head.getType().isAir()) {
+                head.setType(Material.AIR, false);
+            }
+            return new Location(world, bx + 0.5, y + 1.05, bz + 0.5);
+        }
+        return null;
+    }
+
+    private int descendToSurfaceY(World world, int x, int z) {
+        int y = world.getHighestBlockYAt(x, z);
+        while (y > world.getMinHeight() + 1) {
+            Block b = world.getBlockAt(x, y, z);
+            Material current = b.getType();
+            if (current.isAir() || Tag.LEAVES.isTagged(current) || current == Material.VINE
+                || (!b.isLiquid() && b.isPassable())) {
+                y--;
+            } else {
+                break;
+            }
+        }
+        return y;
+    }
+
+    private boolean hasStableNeighbors(World world, int bx, int y, int bz) {
+        int[][] offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int checked = 0;
+        int solidNeighbors = 0;
+        for (int[] off : offsets) {
+            int nx = bx + off[0];
+            int nz = bz + off[1];
+            if (!Bukkit.isOwnedByCurrentRegion(world, nx >> 4, nz >> 4)) {
+                continue;
+            }
+            checked++;
+            boolean foundSupport = false;
+            for (int dy = 1; dy >= -2; dy--) {
+                int checkY = y + dy;
+                if (checkY <= world.getMinHeight()) {
+                    continue;
+                }
+                Block neighbor = world.getBlockAt(nx, checkY, nz);
+                if (neighbor.isLiquid()) {
+                    break;
+                }
+                if (isSafeLandMaterial(neighbor.getType())) {
+                    foundSupport = true;
+                    break;
+                }
+            }
+            if (foundSupport) {
+                solidNeighbors++;
+            }
+        }
+        return checked == 0 || solidNeighbors >= Math.min(2, checked);
+    }
+
+    static boolean isSafeLandMaterial(Material type) {
+        if (type == null || !type.isSolid()) {
+            return false;
+        }
+        return switch (type) {
+            case WATER, LAVA, MAGMA_BLOCK, CACTUS, POWDER_SNOW,
+                 ICE, PACKED_ICE, BLUE_ICE, FROSTED_ICE,
+                 CAMPFIRE, SOUL_CAMPFIRE, SWEET_BERRY_BUSH, POINTED_DRIPSTONE,
+                 FIRE, SOUL_FIRE, LILY_PAD, BAMBOO -> false;
+            default -> !Tag.LEAVES.isTagged(type);
+        };
+    }
+
+    private static boolean isClearableHeadroom(Material type) {
+        return type.isAir() || !type.isSolid() || Tag.LEAVES.isTagged(type) || type == Material.VINE;
+    }
+
+    /**
      * Resolves a safe surface spawn location inside the owning chunk's region thread.
      */
     public CompletableFuture<Location> resolveSafeSurface(World world, int x, int z) {
@@ -832,21 +1019,10 @@ public final class MatchWorldManager {
                 return;
             }
             Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
-                int y = world.getHighestBlockYAt(x, z);
-                // Descend through leaves/vines so players don't spawn atop tall WWOO tree canopies
-                while (y > world.getMinHeight() + 1) {
-                    Material current = world.getBlockAt(x, y, z).getType();
-                    if (current.isAir() || Tag.LEAVES.isTagged(current) || current == Material.VINE) {
-                        y--;
-                    } else {
-                        break;
-                    }
-                }
+                int y = descendToSurfaceY(world, x, z);
 
                 Block surface = world.getBlockAt(x, y, z);
-                Material type = surface.getType();
-                if (type == Material.LAVA || type == Material.WATER || type == Material.MAGMA_BLOCK
-                    || type == Material.CACTUS || type == Material.POWDER_SNOW || !type.isSolid()) {
+                if (!isSafeLandMaterial(surface.getType())) {
                     for (int dx = -1; dx <= 1; dx++) {
                         for (int dz = -1; dz <= 1; dz++) {
                             Block pad = world.getBlockAt(x + dx, y, z + dz);
@@ -856,7 +1032,7 @@ public final class MatchWorldManager {
                         }
                     }
                 }
-                // Clear headroom so players never suffocate in foliage
+                // Clear headroom so players never suffocate in foliage or fluids
                 Block feet = world.getBlockAt(x, y + 1, z);
                 Block head = world.getBlockAt(x, y + 2, z);
                 if (!feet.getType().isAir()) {
@@ -865,7 +1041,7 @@ public final class MatchWorldManager {
                 if (!head.getType().isAir()) {
                     head.setType(Material.AIR, false);
                 }
-                future.complete(new Location(world, x + 0.5, y + 1.0, z + 0.5));
+                future.complete(new Location(world, x + 0.5, y + 1.05, z + 0.5));
             });
         });
         return future;
