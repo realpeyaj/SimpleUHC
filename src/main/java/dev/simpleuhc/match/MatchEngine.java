@@ -11,6 +11,7 @@ import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.ScatterPlanner;
+import dev.simpleuhc.world.SupplyCrateManager;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
@@ -47,6 +48,7 @@ public final class MatchEngine {
     private final SimpleUHC plugin;
     private final MatchWorldManager worldManager;
     private final DeathmatchArena deathmatchArena;
+    private final SupplyCrateManager supplyCrates;
     private final TeamManager teamManager;
     private final ScenarioManager scenarioManager;
     private final CombatLogger combatLogger;
@@ -74,9 +76,12 @@ public final class MatchEngine {
     private volatile int lobbyCountdown = -1;
     private volatile long phaseRemainingSeconds = 0L;
     private volatile long graceElapsedSeconds = 0L;
+    private volatile long meetupElapsedSeconds = 0L;
     private volatile long deathmatchElapsedSeconds = 0L;
     private volatile int deathmatchFreezeSeconds = 0;
     private volatile boolean deathmatchGlowApplied = false;
+    private volatile boolean overworldCratesSpawned = false;
+    private volatile boolean deathmatchCrateSpawned = false;
     private volatile boolean finalHealApplied = false;
     private volatile boolean soloTestMatch = false;
     private volatile long scatterImmunityUntilMillis = 0L;
@@ -96,6 +101,7 @@ public final class MatchEngine {
         SimpleUHC plugin,
         MatchWorldManager worldManager,
         DeathmatchArena deathmatchArena,
+        SupplyCrateManager supplyCrates,
         TeamManager teamManager,
         ScenarioManager scenarioManager,
         CombatLogger combatLogger,
@@ -104,6 +110,7 @@ public final class MatchEngine {
         this.plugin = plugin;
         this.worldManager = worldManager;
         this.deathmatchArena = deathmatchArena;
+        this.supplyCrates = supplyCrates;
         this.teamManager = teamManager;
         this.scenarioManager = scenarioManager;
         this.combatLogger = combatLogger;
@@ -695,6 +702,8 @@ public final class MatchEngine {
         phase = MatchPhase.MEETUP;
         borderStageIndex = 0;
         borderPaused = false;
+        meetupElapsedSeconds = 0L;
+        overworldCratesSpawned = false;
 
         if (cfg.worlds().netherEnabled() && cfg.worlds().evacuateNetherBeforeMeetup()) {
             evacuateNether();
@@ -761,6 +770,14 @@ public final class MatchEngine {
     }
 
     private void tickMeetup(PluginConfig cfg) {
+        meetupElapsedSeconds++;
+        PluginConfig.SupplyCrates crates = cfg.supplyCrates();
+        if (!overworldCratesSpawned && crates.enabled() && crates.overworldCount() > 0
+            && meetupElapsedSeconds >= crates.overworldDelaySeconds()) {
+            overworldCratesSpawned = true;
+            spawnOverworldCrates(cfg);
+        }
+
         if (waitingForDeathmatch) {
             if (phaseRemainingSeconds == 30 || phaseRemainingSeconds == 15 || phaseRemainingSeconds == 10
                 || (phaseRemainingSeconds <= 5 && phaseRemainingSeconds >= 1)) {
@@ -960,6 +977,12 @@ public final class MatchEngine {
         if (deathmatchUsedCustomArena && deathmatchElapsedSeconds % 5 == 0) {
             deathmatchArena.flushRecoveryAsync(cfg);
         }
+        PluginConfig.SupplyCrates crates = cfg.supplyCrates();
+        if (!deathmatchCrateSpawned && crates.enabled() && crates.deathmatchEnabled()
+            && deathmatchElapsedSeconds >= crates.deathmatchDelaySeconds()) {
+            deathmatchCrateSpawned = true;
+            spawnDeathmatchCrate(cfg);
+        }
         if (phaseRemainingSeconds > 0) {
             phaseRemainingSeconds--;
         } else {
@@ -981,6 +1004,62 @@ public final class MatchEngine {
                 p.getScheduler().run(plugin, task -> p.addPotionEffect(glow), null);
             }
         }
+    }
+
+    private void spawnOverworldCrates(PluginConfig cfg) {
+        MatchWorldManager.MatchWorlds worlds = this.matchWorlds;
+        if (worlds == null) {
+            return;
+        }
+        World overworld = worlds.overworld();
+        PluginConfig.SupplyCrates crateCfg = cfg.supplyCrates();
+        double scatterDiameter = Math.max(120.0, currentBorderDiameter() * 0.72);
+        List<ScatterPlanner.Point2D> points = ScatterPlanner.generatePoints(
+            crateCfg.overworldCount(),
+            scatterDiameter,
+            24,
+            crateCfg.minDistance(),
+            random
+        );
+        for (ScatterPlanner.Point2D pt : points) {
+            supplyCrates.spawnCrateAt(overworld, pt.x(), pt.z(), false, 64).thenAccept(loc -> {
+                if (loc == null || phase != MatchPhase.MEETUP) {
+                    return;
+                }
+                broadcastMatch("match.crate-spawned", Map.of(
+                    "x", String.valueOf(loc.getBlockX()),
+                    "y", String.valueOf(loc.getBlockY()),
+                    "z", String.valueOf(loc.getBlockZ())
+                ));
+                plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.CRATE_SPAWN);
+            });
+        }
+    }
+
+    private void spawnDeathmatchCrate(PluginConfig cfg) {
+        Location center = activeBorderCenter();
+        if (center == null || center.getWorld() == null) {
+            return;
+        }
+        int offsetX = random.nextInt(9) - 4;
+        int offsetZ = random.nextInt(9) - 4;
+        supplyCrates.spawnCrateAt(
+            center.getWorld(),
+            center.getBlockX() + offsetX,
+            center.getBlockZ() + offsetZ,
+            deathmatchUsedCustomArena,
+            center.getBlockY()
+        ).thenAccept(loc -> {
+            if (loc == null || phase != MatchPhase.DEATHMATCH) {
+                return;
+            }
+            broadcastMatch("match.crate-deathmatch", Map.of(
+                "x", String.valueOf(loc.getBlockX()),
+                "y", String.valueOf(loc.getBlockY()),
+                "z", String.valueOf(loc.getBlockZ())
+            ));
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.CRATE_SPAWN);
+        });
     }
 
     private void evacuateNether() {
@@ -1321,6 +1400,7 @@ public final class MatchEngine {
         combatTags.clear();
         deathLocations.clear();
         combatLogger.clear();
+        supplyCrates.clearAll();
         teamManager.clearMatchBadges();
         if (plugin.pluginConfig().queue().teamSize() > 1) {
             teamManager.clearAll();
@@ -1328,9 +1408,12 @@ public final class MatchEngine {
         lobbyCountdown = -1;
         phaseRemainingSeconds = 0L;
         graceElapsedSeconds = 0L;
+        meetupElapsedSeconds = 0L;
         deathmatchElapsedSeconds = 0L;
         deathmatchFreezeSeconds = 0;
         deathmatchGlowApplied = false;
+        overworldCratesSpawned = false;
+        deathmatchCrateSpawned = false;
         finalHealApplied = false;
         soloTestMatch = false;
         scatterImmunityUntilMillis = 0L;

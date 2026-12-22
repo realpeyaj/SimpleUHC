@@ -46,6 +46,7 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 | `/uhc scenarios [toggle <name>]` | `simpleuhc.host` (toggle) | List or toggle scenarios |
 | `/uhc start [force]` / `stop` / `skip` | `simpleuhc.host` | Start, stop, or advance match phase |
 | `/uhc size <350x350\|500x500\|750x750> [pregen]` | `simpleuhc.host` | Set UHC world radius (`±blocks`) and pre-gen radius |
+| `/uhc crate <addhand\|list\|remove\|spawn>` | `simpleuhc.admin` | Manage beacon supply crate loot (supports `ItemEdit` items) |
 | `/uhc stats [player\|reset <player>]` / `top` | `simpleuhc.admin` (reset) | View, reset, or rank ELO stats |
 | `/uhc setlobby` / `setdeathmatch` | `simpleuhc.admin` | Save lobby spawn or custom Deathmatch arena center |
 | `/uhc npc <create\|remove> [name]` | `simpleuhc.admin` | Create or remove FancyNpcs + FancyHolograms queue NPC |

@@ -31,6 +31,8 @@ match:
   deathmatch-protected: "<red>You can only break blocks placed during Deathmatch.</red>"
   deathmatch-height-limit: "<red>Build height limit reached in Deathmatch.</red>"
   deathmatch-glowing: "<yellow><bold>Final border reached!</bold></yellow> <gray>All survivors are now glowing.</gray>"
+  crate-spawned: "<gold><bold>Supply Crate</bold></gold> <gray>dropped at</gray> <white>{x}, {y}, {z}</white> <dark_gray>(</dark_gray><aqua>Follow the beacon</aqua><dark_gray>)</dark_gray>"
+  crate-deathmatch: "<gold><bold>Center Supply Crate</bold></gold> <gray>spawned at</gray> <white>{x}, {y}, {z}</white><gray>!</gray>"
   phase-skipped: "<yellow>Skipped to</yellow> <white>{phase}</white><yellow>.</yellow>"
   nether-evacuated: "<yellow>Nether closed. Players evacuated to the overworld.</yellow>"
   eliminated: "<red>{victim}</red> <gray>was eliminated.</gray> <dark_gray>(</dark_gray><green>{alive} left</green><dark_gray>)</dark_gray>"

@@ -14,6 +14,7 @@ import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.world.DeathmatchArena;
 import dev.simpleuhc.world.MatchWorldManager;
+import dev.simpleuhc.world.SupplyCrateManager;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -23,6 +24,7 @@ import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -45,6 +47,7 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
@@ -75,6 +78,7 @@ public final class MatchListener implements Listener {
     private final MatchEngine matchEngine;
     private final MatchWorldManager worldManager;
     private final DeathmatchArena deathmatchArena;
+    private final SupplyCrateManager supplyCrates;
     private final TeamManager teamManager;
     private final GoldenHeadRecipe goldenHeadRecipe;
     private final StaffManager staffManager;
@@ -88,6 +92,7 @@ public final class MatchListener implements Listener {
         MatchEngine matchEngine,
         MatchWorldManager worldManager,
         DeathmatchArena deathmatchArena,
+        SupplyCrateManager supplyCrates,
         TeamManager teamManager,
         GoldenHeadRecipe goldenHeadRecipe,
         StaffManager staffManager,
@@ -99,6 +104,7 @@ public final class MatchListener implements Listener {
         this.matchEngine = matchEngine;
         this.worldManager = worldManager;
         this.deathmatchArena = deathmatchArena;
+        this.supplyCrates = supplyCrates;
         this.teamManager = teamManager;
         this.goldenHeadRecipe = goldenHeadRecipe;
         this.staffManager = staffManager;
@@ -426,6 +432,10 @@ public final class MatchListener implements Listener {
         Block block = event.getBlock();
         PluginConfig cfg = plugin.pluginConfig();
 
+        if (supplyCrates.isProtectedStructureBlock(block)) {
+            event.setCancelled(true);
+            return;
+        }
         if (isProtectedLobbyAction(player, block.getWorld(), cfg)) {
             event.setCancelled(true);
             return;
@@ -446,6 +456,9 @@ public final class MatchListener implements Listener {
             }
             deathmatchArena.removePlaced(block);
             return;
+        }
+        if (block.getType() == Material.CHEST) {
+            supplyCrates.handleChestBreak(block);
         }
         if (!matchEngine.isMatchWorld(block.getWorld())) {
             return;
@@ -571,8 +584,16 @@ public final class MatchListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCrateInventoryClose(InventoryCloseEvent event) {
+        if (event.getInventory().getHolder() instanceof Chest chest) {
+            supplyCrates.handleChestClose(chest.getBlock(), event.getInventory());
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(supplyCrates::isProtectedStructureBlock);
         if (matchEngine.isCustomDeathmatchActive()
             && deathmatchArena.isArenaWorld(event.getLocation().getWorld(), plugin.pluginConfig())) {
             event.blockList().removeIf(b -> !deathmatchArena.isPlayerPlaced(b));
@@ -581,6 +602,7 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
+        event.blockList().removeIf(supplyCrates::isProtectedStructureBlock);
         if (matchEngine.isCustomDeathmatchActive()
             && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
             event.blockList().removeIf(b -> !deathmatchArena.isPlayerPlaced(b));

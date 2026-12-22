@@ -33,7 +33,8 @@ public final class SoundEffects {
         KILL("kill"),
         ELIMINATION("elimination"),
         VICTORY("victory"),
-        GOLDEN_HEAD("golden-head");
+        GOLDEN_HEAD("golden-head"),
+        CRATE_SPAWN("crate-spawn");
 
         private final String key;
 

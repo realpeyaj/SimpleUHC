@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "start", "stop", "skip", "size", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "start", "stop", "skip", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "reload", "debug"
     );
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000");
 
@@ -112,6 +112,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 }
             }
             case "size" -> handleSize(sender, args, msg);
+            case "crate" -> handleCrate(sender, args, msg);
             case "scenarios" -> handleScenarios(sender, args, msg);
             case "stats" -> handleStats(sender, args, msg);
             case "top" -> handleTop(sender, msg);
@@ -222,6 +223,87 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             return Integer.parseInt(clean);
         } catch (NumberFormatException e) {
             return -1;
+        }
+    }
+
+    private void handleCrate(CommandSender sender, String[] args, Messages msg) {
+        if (!sender.hasPermission("simpleuhc.admin")) {
+            msg.send(sender, "general.no-permission");
+            return;
+        }
+        if (args.length < 2) {
+            sender.sendMessage(msg.parse("<gray>Usage: /uhc crate <addhand [weight]|list|remove <id>|spawn></gray>"));
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        var crates = plugin.supplyCrates();
+        switch (action) {
+            case "addhand" -> {
+                if (!(sender instanceof Player player)) {
+                    msg.send(sender, "general.players-only");
+                    return;
+                }
+                var held = player.getInventory().getItemInMainHand();
+                if (held.getType().isAir()) {
+                    player.sendMessage(msg.parse("<red>Hold an item (vanilla or ItemEdit custom item) in your main hand first.</red>"));
+                    return;
+                }
+                int weight = 10;
+                if (args.length >= 3) {
+                    try {
+                        weight = Math.max(1, Integer.parseInt(args[2]));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                String id = crates.addCustomItem(held, weight);
+                player.sendMessage(msg.parse(
+                    "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <green>Added</green> <white>"
+                        + held.getAmount() + "x " + held.getType().name()
+                        + "</white> <gray>to supply crates as</gray> <gold>" + id + "</gold> <dark_gray>(weight " + weight + ").</dark_gray>"
+                ));
+            }
+            case "list" -> {
+                var entries = crates.listCustomEntries();
+                sender.sendMessage(msg.parse(
+                    "<dark_red><bold>Supply Crates</bold></dark_red> <dark_gray>│</dark_gray> <gray>Custom items:</gray> <white>"
+                        + entries.size() + "</white> <dark_gray>|</dark_gray> <gray>Defaults:</gray> <white>"
+                        + (plugin.pluginConfig().supplyCrates().includeDefaultLoot() ? "ON" : "OFF") + "</white>"
+                ));
+                for (var entry : entries) {
+                    sender.sendMessage(msg.parse(
+                        " <gold>" + entry.id() + "</gold> <dark_gray>-</dark_gray> <white>"
+                            + entry.item().getAmount() + "x " + entry.item().getType().name()
+                            + "</white> <dark_gray>(weight " + entry.weight() + ")</dark_gray>"
+                    ));
+                }
+            }
+            case "remove" -> {
+                if (args.length < 3) {
+                    sender.sendMessage(msg.parse("<gray>Usage: /uhc crate remove <id></gray>"));
+                    return;
+                }
+                if (crates.removeCustomItem(args[2])) {
+                    sender.sendMessage(msg.parse("<yellow>Removed supply crate item</yellow> <white>" + args[2] + "</white><yellow>.</yellow>"));
+                } else {
+                    sender.sendMessage(msg.parse("<red>No custom crate item found with id:</red> <white>" + args[2] + "</white>"));
+                }
+            }
+            case "spawn" -> {
+                if (!(sender instanceof Player player)) {
+                    msg.send(sender, "general.players-only");
+                    return;
+                }
+                var loc = player.getLocation();
+                boolean inArena = plugin.deathmatchArena().isArenaWorld(loc.getWorld(), plugin.pluginConfig());
+                crates.spawnCrateAt(loc.getWorld(), loc.getBlockX(), loc.getBlockZ(), inArena, loc.getBlockY())
+                    .thenAccept(placed -> {
+                        if (placed != null) {
+                            player.sendMessage(msg.parse("<green>Spawned test supply crate at</green> <white>"
+                                + placed.getBlockX() + ", " + placed.getBlockY() + ", " + placed.getBlockZ() + "</white>"));
+                        }
+                    });
+            }
+            default -> sender.sendMessage(msg.parse("<gray>Usage: /uhc crate <addhand [weight]|list|remove <id>|spawn></gray>"));
         }
     }
 
@@ -412,6 +494,17 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2 && args[0].equalsIgnoreCase("size")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return SIZE_PRESETS.stream().filter(s -> s.startsWith(prefix)).toList();
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("crate")) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return List.of("addhand", "list", "remove", "spawn").stream().filter(s -> s.startsWith(prefix)).toList();
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("crate") && args[1].equalsIgnoreCase("remove")) {
+            String prefix = args[2].toLowerCase(Locale.ROOT);
+            return plugin.supplyCrates().listCustomEntries().stream()
+                .map(dev.simpleuhc.world.SupplyCrateManager.LootEntry::id)
+                .filter(id -> id.startsWith(prefix))
+                .toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
             return List.of("create", "remove");

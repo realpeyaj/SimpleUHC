@@ -18,6 +18,7 @@ public record PluginConfig(
     Match match,
     Border border,
     Deathmatch deathmatch,
+    SupplyCrates supplyCrates,
     Rules rules,
     Scenarios scenarios,
     Lobby lobby,
@@ -96,6 +97,18 @@ public record PluginConfig(
         double initialDiameter,
         double finalDiameter,
         long shrinkDurationSeconds
+    ) {}
+
+    public record SupplyCrates(
+        boolean enabled,
+        int overworldCount,
+        int overworldDelaySeconds,
+        int minDistance,
+        boolean deathmatchEnabled,
+        int deathmatchDelaySeconds,
+        int minItems,
+        int maxItems,
+        boolean includeDefaultLoot
     ) {}
 
     public record GoldenHead(
@@ -354,6 +367,18 @@ public record PluginConfig(
             Math.max(0L, cfg.getLong("deathmatch.shrink-duration-seconds", 90L))
         );
 
+        var supplyCrates = new SupplyCrates(
+            cfg.getBoolean("supply-crates.enabled", true),
+            Math.max(0, cfg.getInt("supply-crates.overworld-count", 3)),
+            Math.max(0, cfg.getInt("supply-crates.overworld-delay-seconds", 30)),
+            Math.max(24, cfg.getInt("supply-crates.min-distance", 120)),
+            cfg.getBoolean("supply-crates.deathmatch-enabled", true),
+            Math.max(0, cfg.getInt("supply-crates.deathmatch-delay-seconds", 25)),
+            Math.max(1, cfg.getInt("supply-crates.min-items", 2)),
+            Math.max(1, cfg.getInt("supply-crates.max-items", 3)),
+            cfg.getBoolean("supply-crates.include-default-loot", true)
+        );
+
         var goldenHead = new GoldenHead(
             cfg.getBoolean("rules.golden-head.enabled", true),
             cfg.getString("rules.golden-head.name", "<gold>Golden Head</gold>"),
@@ -464,7 +489,7 @@ public record PluginConfig(
         var sounds = new Sounds(cfg.getBoolean("sounds.enabled", true), Map.copyOf(soundMap));
 
         String storageFile = cfg.getString("storage.file", "simpleuhc.db");
-        return new PluginConfig(worlds, queue, match, border, deathmatch, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, storageFile);
+        return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, storageFile);
     }
 
     public static String formatDuration(long totalSeconds) {

@@ -91,6 +91,20 @@ deathmatch:
   final-diameter: 16.0
   shrink-duration-seconds: 90
 
+supply-crates:
+  enabled: true
+  # Number of well-spaced beacon crates dropped in the Overworld during Meetup
+  overworld-count: 3
+  overworld-delay-seconds: 30
+  min-distance: 120
+  # Spawn 1 contested beacon crate near Deathmatch center after FIGHT! begins
+  deathmatch-enabled: true
+  deathmatch-delay-seconds: 25
+  min-items: 2
+  max-items: 3
+  # Set false if you only want custom items added via /uhc crate addhand
+  include-default-loot: true
+
 rules:
   natural-regeneration: false
   apple-drop-rate: 0.025
@@ -208,6 +222,7 @@ sounds:
   elimination: "block.note_block.bass:0.5:0.75, block.note_block.bass:0.45:0.55@3"
   victory: "item.goat_horn.sound.1:0.8:1.05, block.note_block.chime:0.65:1.5@4"
   golden-head: "block.amethyst_block.chime:0.65:1.2, block.amethyst_block.chime:0.65:1.55@3"
+  crate-spawn: "block.beacon.activate:0.75:1.1, block.amethyst_block.chime:0.5:1.4@4"
 
 storage:
   file: simpleuhc.db
