@@ -691,7 +691,7 @@
 
     <footer>
       <span>SimpleUHC</span>
-      <span>Auto-refreshes every 30s</span>
+      <span>Auto-refreshes every 60s</span>
     </footer>
   </main>
 
@@ -871,10 +871,23 @@
       document.getElementById("playerCard").style.display = "none";
     });
 
-    loadLive();
-    loadBoard();
-    loadHistory();
-    setInterval(() => { loadLive(); loadBoard(); loadHistory(); }, 30000);
+    let lastRefreshAt = 0;
+    function refreshAll() {
+      lastRefreshAt = Date.now();
+      loadLive();
+      loadBoard();
+      loadHistory();
+    }
+
+    refreshAll();
+    setInterval(() => {
+      if (!document.hidden) refreshAll();
+    }, 60000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && Date.now() - lastRefreshAt >= 60000) {
+        refreshAll();
+      }
+    });
   </script>
 </body>
 </html>
