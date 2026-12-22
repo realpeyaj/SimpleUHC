@@ -88,7 +88,7 @@ staff:
 
 stats:
   header: "<gold><bold>{player}</bold></gold> <dark_gray>│</dark_gray> <gray>Competitive Stats</gray>"
-  line: "<gray>ELO:</gray> <green>{elo}</green> <dark_gray>│</dark_gray> <gray>Wins:</gray> <gold>{wins}</gold> <dark_gray>│</dark_gray> <gray>Kills:</gray> <white>{kills}</white> <dark_gray>│</dark_gray> <gray>Deaths:</gray> <red>{deaths}</red> <dark_gray>│</dark_gray> <gray>KDR:</gray> <aqua>{kdr}</aqua>"
+  line: "<gray>ELO:</gray> <green>{elo}</green> <dark_gray>│</dark_gray> <gray>Wins:</gray> <gold>{wins}</gold> <dark_gray>(</dark_gray><yellow>{winrate}</yellow><dark_gray>)</dark_gray> <dark_gray>│</dark_gray> <gray>Kills:</gray> <white>{kills}</white> <dark_gray>│</dark_gray> <gray>Deaths:</gray> <red>{deaths}</red> <dark_gray>│</dark_gray> <gray>KDR:</gray> <aqua>{kdr}</aqua>"
   top-header: "<gold><bold>Top Players (ELO)</bold></gold>"
   top-entry: "<yellow>#{rank}</yellow> <white>{player}</white> <dark_gray>-</dark_gray> <green>{elo} ELO</green> <dark_gray>(</dark_gray><gold>{wins}W</gold><dark_gray>)</dark_gray>"
   reset-done: "<green>Reset stats for</green> <white>{player}</white><green>.</green>"

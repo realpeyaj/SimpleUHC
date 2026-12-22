@@ -20,6 +20,10 @@ public record PlayerStats(
         return deaths == 0 ? kills : (double) kills / deaths;
     }
 
+    public double winRate() {
+        return gamesPlayed == 0 ? 0.0 : (wins * 100.0) / gamesPlayed;
+    }
+
     public PlayerStats withName(String name) {
         return new PlayerStats(uuid, name, elo, wins, kills, deaths, gamesPlayed, winStreak);
     }

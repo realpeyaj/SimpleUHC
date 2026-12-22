@@ -117,6 +117,28 @@ final class SqliteStatsStoreTest {
             assertEquals("Slayer", store.getCachedTop(StatsStore.LeaderboardCategory.KDR).getFirst().lastKnownName());
             assertEquals("5.00", StatsStore.LeaderboardCategory.KDR.formatValue(
                 store.getCachedTop(StatsStore.LeaderboardCategory.KDR).getFirst()));
+            assertEquals(100.0, s2.winRate(), 0.01);
+        }
+    }
+
+    @Test
+    void persistsMatchHistoryInReverseOrder(@TempDir Path tempDir) {
+        Path db = tempDir.resolve("history.db");
+        try (SqliteStatsStore store = new SqliteStatsStore(db, 1000, Logger.getLogger("test"))) {
+            store.init();
+            store.recordMatch(new StatsStore.MatchRecord(0, 1000L, "Solo", "Alice", 3, 12, 920L)).join();
+            store.recordMatch(new StatsStore.MatchRecord(0, 2000L, "To2", "Alpha", 6, 16, 1140L)).join();
+        }
+
+        try (SqliteStatsStore reopened = new SqliteStatsStore(db, 1000, Logger.getLogger("test"))) {
+            reopened.init();
+            var recent = reopened.recentMatches(5).join();
+            assertEquals(2, recent.size());
+            assertEquals("Alpha", recent.get(0).winner());
+            assertEquals("To2", recent.get(0).mode());
+            assertEquals(6, recent.get(0).winnerKills());
+            assertEquals("Alice", recent.get(1).winner());
+            assertEquals(920L, recent.get(1).durationSeconds());
         }
     }
 }

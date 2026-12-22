@@ -8,6 +8,16 @@ import java.util.concurrent.CompletableFuture;
 
 public interface StatsStore extends AutoCloseable {
 
+    record MatchRecord(
+        long id,
+        long playedAtMillis,
+        String mode,
+        String winner,
+        int winnerKills,
+        int participants,
+        long durationSeconds
+    ) {}
+
     enum LeaderboardCategory {
         ELO("elo", "ELO"),
         WINS("wins", "Wins"),
@@ -74,6 +84,10 @@ public interface StatsStore extends AutoCloseable {
     CompletableFuture<Void> refreshLeaderboards();
 
     List<PlayerStats> getCachedTop(LeaderboardCategory category);
+
+    CompletableFuture<Void> recordMatch(MatchRecord record);
+
+    CompletableFuture<List<MatchRecord>> recentMatches(int limit);
 
     void evict(UUID uuid);
 

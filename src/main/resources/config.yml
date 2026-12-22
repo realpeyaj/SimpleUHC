@@ -234,5 +234,11 @@ sounds:
   golden-head: "block.amethyst_block.chime:0.65:1.2, block.amethyst_block.chime:0.65:1.55@3"
   crate-spawn: "block.beacon.activate:0.75:1.1, block.amethyst_block.chime:0.5:1.4@4"
 
+discord:
+  # Paste a Discord channel webhook URL to announce match starts and results (blank = disabled)
+  webhook-url: ""
+  announce-start: true
+  announce-end: true
+
 storage:
   file: simpleuhc.db

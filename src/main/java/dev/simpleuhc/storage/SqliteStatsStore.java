@@ -86,6 +86,17 @@ public final class SqliteStatsStore implements StatsStore {
                 )
                 """);
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_stats_elo ON player_stats (elo DESC)");
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS match_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    played_at INTEGER NOT NULL,
+                    mode TEXT NOT NULL,
+                    winner TEXT NOT NULL,
+                    winner_kills INTEGER NOT NULL,
+                    participants INTEGER NOT NULL,
+                    duration_seconds INTEGER NOT NULL
+                )
+                """);
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to initialize SQLite schema", e);
         }
@@ -240,6 +251,60 @@ public final class SqliteStatsStore implements StatsStore {
     @Override
     public List<PlayerStats> getCachedTop(LeaderboardCategory category) {
         return leaderboardCache.getOrDefault(category, List.of());
+    }
+
+    @Override
+    public CompletableFuture<Void> recordMatch(MatchRecord record) {
+        if (closed) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return CompletableFuture.runAsync(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                     "INSERT INTO match_history (played_at, mode, winner, winner_kills, participants, duration_seconds) VALUES (?, ?, ?, ?, ?, ?)")) {
+                ps.setLong(1, record.playedAtMillis());
+                ps.setString(2, record.mode());
+                ps.setString(3, record.winner());
+                ps.setInt(4, record.winnerKills());
+                ps.setInt(5, record.participants());
+                ps.setLong(6, record.durationSeconds());
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                logger.log(Level.WARNING, "Failed to record match history", e);
+            }
+        }, ioExecutor);
+    }
+
+    @Override
+    public CompletableFuture<List<MatchRecord>> recentMatches(int limit) {
+        if (closed) {
+            return CompletableFuture.completedFuture(List.of());
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 25));
+        return CompletableFuture.supplyAsync(() -> {
+            List<MatchRecord> results = new ArrayList<>(safeLimit);
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                     "SELECT id, played_at, mode, winner, winner_kills, participants, duration_seconds FROM match_history ORDER BY id DESC LIMIT ?")) {
+                ps.setInt(1, safeLimit);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        results.add(new MatchRecord(
+                            rs.getLong("id"),
+                            rs.getLong("played_at"),
+                            rs.getString("mode"),
+                            rs.getString("winner"),
+                            rs.getInt("winner_kills"),
+                            rs.getInt("participants"),
+                            rs.getLong("duration_seconds")
+                        ));
+                    }
+                }
+            } catch (SQLException e) {
+                logger.log(Level.WARNING, "Failed to load recent match history", e);
+            }
+            return results;
+        }, ioExecutor);
     }
 
     private List<PlayerStats> queryTop(Connection conn, String sql) throws SQLException {

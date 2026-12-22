@@ -29,6 +29,7 @@ public record PluginConfig(
     ActionBar actionBar,
     Scoreboard scoreboard,
     Sounds sounds,
+    Discord discord,
     String storageFile
 ) {
     public record Worlds(
@@ -248,6 +249,12 @@ public record PluginConfig(
             }
         }
     }
+
+    public record Discord(
+        String webhookUrl,
+        boolean announceStart,
+        boolean announceEnd
+    ) {}
 
     public record Sounds(
         boolean enabled,
@@ -496,8 +503,14 @@ public record PluginConfig(
         }
         var sounds = new Sounds(cfg.getBoolean("sounds.enabled", true), Map.copyOf(soundMap));
 
+        var discord = new Discord(
+            cfg.getString("discord.webhook-url", ""),
+            cfg.getBoolean("discord.announce-start", true),
+            cfg.getBoolean("discord.announce-end", true)
+        );
+
         String storageFile = cfg.getString("storage.file", "simpleuhc.db");
-        return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, storageFile);
+        return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, discord, storageFile);
     }
 
     public static String formatDuration(long totalSeconds) {

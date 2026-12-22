@@ -133,4 +133,9 @@ final class MatchSystemsTest {
             exec.shutdownNow();
         }
     }
+
+    @Test
+    void discordJsonEscapesQuotesAndControlChars() {
+        assertEquals("a\\\"b\\\\c\\nd", dev.simpleuhc.integration.DiscordWebhook.escapeJson("a\"b\\c\nd"));
+    }
 }

@@ -44,11 +44,12 @@ Shaded plugin JAR: `build/libs/SimpleUHC-1.0.jar`
 | `/uhc join` / `leave` / `toggle` | — | Join, leave/forfeit, or toggle queue |
 | `/uhc spectate` / `tp` | — | Spectate the active match or open the spectator teleport menu |
 | `/uhc scenarios [toggle <name>]` | `simpleuhc.host` (toggle) | List or toggle scenarios |
+| `/uhc host` | `simpleuhc.host` | Open the 27-slot Host Config GUI |
 | `/uhc start [force]` / `stop` / `skip` | `simpleuhc.host` | Start, stop, or advance match phase |
 | `/uhc mode <solo\|duo\|trio\|squad\|to2..8>` | `simpleuhc.host` | Switch UHC team mode live between matches |
 | `/uhc size <350x350\|500x500\|750x750> [pregen]` | `simpleuhc.host` | Set UHC world radius (`±blocks`) and pre-gen radius |
 | `/uhc crate <addhand\|list\|remove\|spawn>` | `simpleuhc.admin` | Manage beacon supply crate loot (supports `ItemEdit` items) |
-| `/uhc stats [player\|reset <player>]` / `top` | `simpleuhc.admin` (reset) | View, reset, or rank ELO stats |
+| `/uhc stats [player\|reset <player>]` / `top` / `history` | `simpleuhc.admin` (reset) | View ELO/win-rate stats, leaderboard, or recent match history |
 | `/uhc setlobby` / `setdeathmatch` | `simpleuhc.admin` | Save lobby spawn or custom Deathmatch arena center |
 | `/uhc npc <create\|remove> [name]` | `simpleuhc.admin` | Create or remove FancyNpcs + FancyHolograms queue NPC |
 | `/uhc holo <create <type>\|remove <name>>` | `simpleuhc.admin` | Spawn or remove Top-10 FancyHolograms leaderboards (`elo`, `wins`, `kills`, `deaths`, `kdr`, `streak`) |
@@ -64,7 +65,7 @@ Enabled by default (toggleable via config or `/uhc scenarios toggle`):
 
 ## Placeholders (PlaceholderAPI)
 
-`%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_alive_teams%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%` `%uhc_top_<elo|wins|kills|deaths|kdr|streak>_<1-10>_<name|value>%`
+`%uhc_phase%` `%uhc_status%` `%uhc_mode%` `%uhc_players%` `%uhc_time%` `%uhc_alive%` `%uhc_alive_teams%` `%uhc_queue%` `%uhc_max%` `%uhc_border%` `%uhc_border_diameter%` `%uhc_scenarios%` `%uhc_kills%` `%uhc_elo%` `%uhc_wins%` `%uhc_total_kills%` `%uhc_deaths%` `%uhc_kdr%` `%uhc_winrate%` `%uhc_streak%` `%uhc_in_match%` `%uhc_team%` `%uhc_team_number%` `%uhc_team_color%` `%uhc_team_tag%` `%uhc_top_<elo|wins|kills|deaths|kdr|streak>_<1-10>_<name|value>%`
 
 ### Custom Deathmatch Arena
 

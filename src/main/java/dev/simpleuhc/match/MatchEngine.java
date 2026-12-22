@@ -3,6 +3,7 @@ package dev.simpleuhc.match;
 import dev.simpleuhc.SimpleUHC;
 import dev.simpleuhc.config.Messages;
 import dev.simpleuhc.config.PluginConfig;
+import dev.simpleuhc.integration.DiscordWebhook;
 import dev.simpleuhc.scenario.ScenarioManager;
 import dev.simpleuhc.storage.EloCalculator;
 import dev.simpleuhc.storage.PlayerStats;
@@ -55,6 +56,7 @@ public final class MatchEngine {
     private final ScenarioManager scenarioManager;
     private final CombatLogger combatLogger;
     private final StatsStore statsStore;
+    private final DiscordWebhook discordWebhook;
     private final Random random = new Random();
 
     private record CombatTag(UUID attackerId, String attackerName, long expiresAtMillis) {}
@@ -93,6 +95,7 @@ public final class MatchEngine {
     private volatile boolean finalHealApplied = false;
     private volatile boolean soloTestMatch = false;
     private volatile int initialParticipantCount = 0;
+    private volatile long matchStartedAtMillis = 0L;
     private volatile long scatterImmunityUntilMillis = 0L;
     private volatile int borderStageIndex = 0;
     private volatile boolean borderPaused = false;
@@ -114,7 +117,8 @@ public final class MatchEngine {
         TeamManager teamManager,
         ScenarioManager scenarioManager,
         CombatLogger combatLogger,
-        StatsStore statsStore
+        StatsStore statsStore,
+        DiscordWebhook discordWebhook
     ) {
         this.plugin = plugin;
         this.worldManager = worldManager;
@@ -124,6 +128,7 @@ public final class MatchEngine {
         this.scenarioManager = scenarioManager;
         this.combatLogger = combatLogger;
         this.statsStore = statsStore;
+        this.discordWebhook = discordWebhook;
         this.displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
     }
 
@@ -743,6 +748,7 @@ public final class MatchEngine {
 
     private void enterGracePhase(PluginConfig cfg) {
         phase = MatchPhase.GRACE;
+        matchStartedAtMillis = System.currentTimeMillis();
         phaseRemainingSeconds = cfg.match().graceSeconds();
         graceElapsedSeconds = 0L;
         scatterImmunityUntilMillis = System.currentTimeMillis() + 5_000L;
@@ -750,6 +756,14 @@ public final class MatchEngine {
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
         showMatchTitle("<dark_red><bold>UHC</bold></dark_red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
+        if (!soloTestMatch) {
+            String mode = cfg.queue().teamSize() <= 1 ? "Solo" : "To" + cfg.queue().teamSize();
+            discordWebhook.announceMatchStart(
+                cfg.discord(), mode, initialParticipantCount,
+                (int) Math.round(cfg.border().initialDiameter() / 2.0),
+                scenarioManager.formatActiveList()
+            );
+        }
         if (soloTestMatch) {
             for (UUID id : alive) {
                 Player p = Bukkit.getPlayer(id);
@@ -1607,6 +1621,7 @@ public final class MatchEngine {
         PluginConfig cfg = plugin.pluginConfig();
         if (alive.isEmpty()) {
             broadcastMatch("match.draw", Map.of());
+            recordCompletedMatch(cfg, "Draw", 0);
             enterEndedPhase(cfg);
             return;
         }
@@ -1615,13 +1630,15 @@ public final class MatchEngine {
             if (alive.size() == 1 && !soloTestMatch) {
                 UUID winnerId = alive.iterator().next();
                 String winnerName = participantNames.getOrDefault(winnerId, "Winner");
+                int winnerKills = killsOf(winnerId);
                 awardWin(winnerId, winnerName, cfg);
                 broadcastMatch("match.winner-solo", Map.of(
                     "winner", winnerName,
-                    "kills", String.valueOf(killsOf(winnerId))
+                    "kills", String.valueOf(winnerKills)
                 ));
                 showMatchTitle("<gold><bold>VICTORY</bold></gold>", "<white>" + winnerName + "</white> <gray>won the UHC</gray>");
                 plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
+                recordCompletedMatch(cfg, winnerName, winnerKills);
                 enterEndedPhase(cfg);
             }
             return;
@@ -1633,14 +1650,30 @@ public final class MatchEngine {
         }
         if (remainingTeams.size() <= 1 && !soloTestMatch) {
             String teamName = remainingTeams.isEmpty() ? "Survivors" : remainingTeams.iterator().next().name();
+            int teamKills = 0;
             for (UUID id : alive) {
+                teamKills += killsOf(id);
                 awardWin(id, participantNames.getOrDefault(id, "Winner"), cfg);
             }
             broadcastMatch("match.winner-team", Map.of("team", teamName));
             showMatchTitle("<gold><bold>VICTORY</bold></gold>", "<white>" + teamName + "</white> <gray>won the UHC</gray>");
             plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.VICTORY);
+            recordCompletedMatch(cfg, teamName, teamKills);
             enterEndedPhase(cfg);
         }
+    }
+
+    private void recordCompletedMatch(PluginConfig cfg, String winner, int winnerKills) {
+        if (soloTestMatch) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long duration = matchStartedAtMillis > 0L ? Math.max(0L, (now - matchStartedAtMillis) / 1000L) : 0L;
+        String mode = cfg.queue().teamSize() <= 1 ? "Solo" : "To" + cfg.queue().teamSize();
+        statsStore.recordMatch(new StatsStore.MatchRecord(
+            0L, now, mode, winner, winnerKills, initialParticipantCount, duration
+        ));
+        discordWebhook.announceMatchEnd(cfg.discord(), mode, winner, winnerKills, initialParticipantCount, duration);
     }
 
     private void awardWin(UUID uuid, String name, PluginConfig cfg) {
@@ -1775,6 +1808,7 @@ public final class MatchEngine {
         finalHealApplied = false;
         soloTestMatch = false;
         initialParticipantCount = 0;
+        matchStartedAtMillis = 0L;
         scatterImmunityUntilMillis = 0L;
         borderStageIndex = 0;
         borderPaused = false;

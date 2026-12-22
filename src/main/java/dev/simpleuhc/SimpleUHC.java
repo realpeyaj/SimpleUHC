@@ -5,6 +5,7 @@ import dev.simpleuhc.command.TeamCommand;
 import dev.simpleuhc.command.UhcCommand;
 import dev.simpleuhc.config.Messages;
 import dev.simpleuhc.config.PluginConfig;
+import dev.simpleuhc.integration.DiscordWebhook;
 import dev.simpleuhc.listener.MatchListener;
 import dev.simpleuhc.match.CombatLogger;
 import dev.simpleuhc.match.GoldenHeadRecipe;
@@ -16,6 +17,7 @@ import dev.simpleuhc.staff.StaffListener;
 import dev.simpleuhc.staff.StaffManager;
 import dev.simpleuhc.storage.SqliteStatsStore;
 import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.HostMenu;
 import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.PlaceholderHook;
 import dev.simpleuhc.ui.ScoreboardService;
@@ -48,6 +50,8 @@ public final class SimpleUHC extends JavaPlugin {
     private ScoreboardService scoreboardService;
     private MatchHudService matchHudService;
     private SpectatorMenu spectatorMenu;
+    private HostMenu hostMenu;
+    private DiscordWebhook discordWebhook;
     private SoundEffects soundEffects;
     private PlaceholderHook placeholderHook;
     private io.papermc.paper.threadedregions.scheduler.ScheduledTask leaderboardRefreshTask;
@@ -76,15 +80,17 @@ public final class SimpleUHC extends JavaPlugin {
 
         this.staffManager = new StaffManager(this);
         this.soundEffects = new SoundEffects(this);
-        this.matchEngine = new MatchEngine(this, worldManager, deathmatchArena, supplyCrateManager, teamManager, scenarioManager, combatLogger, statsStore);
+        this.discordWebhook = new DiscordWebhook(getLogger());
+        this.matchEngine = new MatchEngine(this, worldManager, deathmatchArena, supplyCrateManager, teamManager, scenarioManager, combatLogger, statsStore, discordWebhook);
         this.scoreboardService = new ScoreboardService(this, matchEngine, teamManager, scenarioManager, statsStore);
         this.matchHudService = new MatchHudService(this, matchEngine, teamManager, scenarioManager, staffManager);
         this.spectatorMenu = new SpectatorMenu(this, matchEngine, teamManager);
+        this.hostMenu = new HostMenu(this, matchEngine, scenarioManager);
 
         var pm = Bukkit.getPluginManager();
         pm.registerEvents(new MatchListener(
             this, matchEngine, worldManager, deathmatchArena, supplyCrateManager, teamManager,
-            goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu
+            goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu, hostMenu
         ), this);
         pm.registerEvents(new ScenarioListener(matchEngine, scenarioManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
@@ -203,6 +209,10 @@ public final class SimpleUHC extends JavaPlugin {
 
     public SpectatorMenu spectatorMenu() {
         return spectatorMenu;
+    }
+
+    public HostMenu hostMenu() {
+        return hostMenu;
     }
 
     public TeamManager teamManager() {

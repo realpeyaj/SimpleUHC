@@ -9,6 +9,7 @@ import dev.simpleuhc.match.MatchPhase;
 import dev.simpleuhc.match.TeamManager;
 import dev.simpleuhc.staff.StaffManager;
 import dev.simpleuhc.storage.StatsStore;
+import dev.simpleuhc.ui.HostMenu;
 import dev.simpleuhc.ui.MatchHudService;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
@@ -90,6 +91,7 @@ public final class MatchListener implements Listener {
     private final ScoreboardService scoreboardService;
     private final MatchHudService matchHudService;
     private final SpectatorMenu spectatorMenu;
+    private final HostMenu hostMenu;
 
     public MatchListener(
         SimpleUHC plugin,
@@ -103,7 +105,8 @@ public final class MatchListener implements Listener {
         StatsStore statsStore,
         ScoreboardService scoreboardService,
         MatchHudService matchHudService,
-        SpectatorMenu spectatorMenu
+        SpectatorMenu spectatorMenu,
+        HostMenu hostMenu
     ) {
         this.plugin = plugin;
         this.matchEngine = matchEngine;
@@ -117,6 +120,7 @@ public final class MatchListener implements Listener {
         this.scoreboardService = scoreboardService;
         this.matchHudService = matchHudService;
         this.spectatorMenu = spectatorMenu;
+        this.hostMenu = hostMenu;
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -434,19 +438,27 @@ public final class MatchListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH)
-    public void onSpectatorMenuClick(InventoryClickEvent event) {
-        if (!(event.getInventory().getHolder() instanceof SpectatorMenu.Holder)) {
+    public void onMenuClick(InventoryClickEvent event) {
+        var holder = event.getInventory().getHolder();
+        if (holder instanceof SpectatorMenu.Holder) {
+            event.setCancelled(true);
+            if (event.getWhoClicked() instanceof Player spectator && event.getRawSlot() < event.getInventory().getSize()) {
+                spectatorMenu.handleClick(spectator, event.getCurrentItem());
+            }
             return;
         }
-        event.setCancelled(true);
-        if (event.getWhoClicked() instanceof Player spectator && event.getRawSlot() < event.getInventory().getSize()) {
-            spectatorMenu.handleClick(spectator, event.getCurrentItem());
+        if (holder instanceof HostMenu.Holder) {
+            event.setCancelled(true);
+            if (event.getWhoClicked() instanceof Player host && event.getRawSlot() >= 0 && event.getRawSlot() < event.getInventory().getSize()) {
+                hostMenu.handleClick(host, event.getInventory(), event.getRawSlot());
+            }
         }
     }
 
     @EventHandler(priority = EventPriority.HIGH)
-    public void onSpectatorMenuDrag(InventoryDragEvent event) {
-        if (event.getInventory().getHolder() instanceof SpectatorMenu.Holder) {
+    public void onMenuDrag(InventoryDragEvent event) {
+        var holder = event.getInventory().getHolder();
+        if (holder instanceof SpectatorMenu.Holder || holder instanceof HostMenu.Holder) {
             event.setCancelled(true);
         }
     }

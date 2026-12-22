@@ -97,7 +97,8 @@ public final class PlaceholderHook extends PlaceholderExpansion {
             case "wins" -> String.valueOf(stats(player).wins());
             case "total_kills" -> String.valueOf(stats(player).kills());
             case "deaths" -> String.valueOf(stats(player).deaths());
-            case "kdr" -> String.format("%.2f", stats(player).kdr());
+            case "kdr" -> String.format(Locale.ROOT, "%.2f", stats(player).kdr());
+            case "winrate" -> String.format(Locale.ROOT, "%.0f%%", stats(player).winRate());
             case "streak" -> String.valueOf(stats(player).winStreak());
             case "in_match" -> {
                 if (player == null) {

@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "tp", "start", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "top", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "tp", "host", "start", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "top", "history", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
     );
     private static final List<String> MODE_PRESETS = List.of("solo", "duo", "trio", "squad", "to2", "to3", "to4");
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
@@ -106,6 +106,17 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 }
                 plugin.spectatorMenu().open(player);
             }
+            case "host" -> {
+                if (!(sender instanceof Player player)) {
+                    msg.send(sender, "general.players-only");
+                    return true;
+                }
+                if (!player.hasPermission("simpleuhc.host")) {
+                    msg.send(player, "general.no-permission");
+                    return true;
+                }
+                plugin.hostMenu().open(player);
+            }
             case "start" -> handleStart(sender, args, msg);
             case "stop" -> {
                 if (!sender.hasPermission("simpleuhc.host")) {
@@ -134,6 +145,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             case "scenarios" -> handleScenarios(sender, args, msg);
             case "stats" -> handleStats(sender, args, msg);
             case "top" -> handleTop(sender, msg);
+            case "history" -> handleHistory(sender, msg);
             case "setlobby" -> {
                 if (!sender.hasPermission("simpleuhc.admin")) {
                     msg.send(sender, "general.no-permission");
@@ -468,8 +480,27 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             "wins", String.valueOf(stats.wins()),
             "kills", String.valueOf(stats.kills()),
             "deaths", String.valueOf(stats.deaths()),
-            "kdr", String.format("%.2f", stats.kdr())
+            "kdr", String.format(Locale.ROOT, "%.2f", stats.kdr()),
+            "winrate", String.format(Locale.ROOT, "%.0f%%", stats.winRate())
         )));
+    }
+
+    private void handleHistory(CommandSender sender, Messages msg) {
+        statsStore.recentMatches(8).thenAccept(list -> {
+            sender.sendMessage(msg.parse("<dark_red><bold>Recent Matches</bold></dark_red>"));
+            if (list.isEmpty()) {
+                sender.sendMessage(msg.parse("<gray>No completed matches recorded yet.</gray>"));
+                return;
+            }
+            for (var m : list) {
+                sender.sendMessage(msg.parse(
+                    " <dark_gray>#" + m.id() + "</dark_gray> <aqua>" + m.mode() + "</aqua> <dark_gray>│</dark_gray> "
+                        + "<gold>" + m.winner() + "</gold> <dark_gray>(" + m.winnerKills() + " kills)</dark_gray> <dark_gray>│</dark_gray> "
+                        + "<white>" + m.participants() + "p</white> <dark_gray>│</dark_gray> "
+                        + "<yellow>" + PluginConfig.formatDuration(m.durationSeconds()) + "</yellow>"
+                ));
+            }
+        });
     }
 
     private void handleTop(CommandSender sender, Messages msg) {
