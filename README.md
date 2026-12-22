@@ -137,8 +137,12 @@ Listen to region-safe lifecycle events under `dev.simpleuhc.api.event`:
 - `UhcPlayerEliminateEvent`
 - `UhcMatchEndEvent`
 
-### Standalone Web Stats Dashboard
-Located in [`web-dashboard/`](web-dashboard/README.md). Runs outside the JVM using Python 3 stdlib (~15 MB RAM, zero impact on Minecraft TPS) in read-only SQLite WAL mode or MySQL:
+### Web Stats Dashboard
+
+Two zero-dependency deployment modes are included:
+
+1. **Built-in Dashboard (Jexactyl / Pterodactyl extra port):** Set `web-dashboard.enabled: true` and `web-dashboard.port: <your-extra-port>` in `config.yml`, then run `/uhc reload`. Serves live match status, Top-25 leaderboards, player lookup, and match history directly from a bounded off-thread HTTP server with 15s response caching.
+2. **Standalone Dashboard ([`web-dashboard/`](web-dashboard/README.md)):** Run completely outside the JVM using Python 3 stdlib (~15 MB RAM) against SQLite WAL (`?mode=ro`) or MySQL:
 
 ```bash
 python3 web-dashboard/server.py --db /path/to/plugins/SimpleUHC/simpleuhc.db --port 8080

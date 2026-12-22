@@ -118,6 +118,8 @@ final class SqliteStatsStoreTest {
             assertEquals("5.00", StatsStore.LeaderboardCategory.KDR.formatValue(
                 store.getCachedTop(StatsStore.LeaderboardCategory.KDR).getFirst()));
             assertEquals(100.0, s2.winRate(), 0.01);
+            assertEquals("Slayer", store.topByCategory(StatsStore.LeaderboardCategory.KILLS, 25).join().getFirst().lastKnownName());
+            assertEquals("Champ", store.findByName("cHaMp").join().orElseThrow().lastKnownName());
         }
     }
 

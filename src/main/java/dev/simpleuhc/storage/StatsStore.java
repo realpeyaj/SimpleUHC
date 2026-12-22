@@ -81,6 +81,10 @@ public interface StatsStore extends AutoCloseable {
 
     CompletableFuture<List<PlayerStats>> topByElo(int limit);
 
+    CompletableFuture<List<PlayerStats>> topByCategory(LeaderboardCategory category, int limit);
+
+    CompletableFuture<Optional<PlayerStats>> findByName(String name);
+
     CompletableFuture<Void> refreshLeaderboards();
 
     List<PlayerStats> getCachedTop(LeaderboardCategory category);

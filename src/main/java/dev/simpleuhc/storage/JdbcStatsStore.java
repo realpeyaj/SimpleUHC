@@ -185,15 +185,27 @@ abstract class JdbcStatsStore implements StatsStore {
 
     @Override
     public CompletableFuture<List<PlayerStats>> topByElo(int limit) {
+        return topByCategory(LeaderboardCategory.ELO, limit);
+    }
+
+    @Override
+    public CompletableFuture<List<PlayerStats>> topByCategory(LeaderboardCategory category, int limit) {
         if (closed) {
             return CompletableFuture.completedFuture(List.of());
         }
         int safeLimit = Math.max(1, Math.min(limit, 50));
+        String sql = switch (category) {
+            case ELO -> "SELECT * FROM player_stats ORDER BY elo DESC, wins DESC LIMIT ?";
+            case WINS -> "SELECT * FROM player_stats ORDER BY wins DESC, elo DESC LIMIT ?";
+            case KILLS -> "SELECT * FROM player_stats ORDER BY kills DESC, elo DESC LIMIT ?";
+            case DEATHS -> "SELECT * FROM player_stats ORDER BY deaths DESC, games_played DESC LIMIT ?";
+            case STREAK -> "SELECT * FROM player_stats ORDER BY win_streak DESC, wins DESC LIMIT ?";
+            case KDR -> kdrLeaderboardSql().replace("LIMIT 10", "LIMIT ?");
+        };
         return CompletableFuture.supplyAsync(() -> {
             List<PlayerStats> results = new ArrayList<>(safeLimit);
             try (Connection conn = dataSource.getConnection();
-                 PreparedStatement ps = conn.prepareStatement(
-                     "SELECT * FROM player_stats ORDER BY elo DESC, wins DESC LIMIT ?")) {
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setInt(1, safeLimit);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -201,9 +213,35 @@ abstract class JdbcStatsStore implements StatsStore {
                     }
                 }
             } catch (SQLException e) {
-                logger.log(Level.WARNING, "Failed to fetch leaderboard", e);
+                logger.log(Level.WARNING, "Failed to fetch leaderboard for " + category, e);
             }
             return results;
+        }, ioExecutor);
+    }
+
+    @Override
+    public CompletableFuture<java.util.Optional<PlayerStats>> findByName(String name) {
+        if (closed || name == null || name.isBlank()) {
+            return CompletableFuture.completedFuture(java.util.Optional.empty());
+        }
+        String trimmed = name.trim();
+        if (trimmed.length() > 32) {
+            return CompletableFuture.completedFuture(java.util.Optional.empty());
+        }
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                     "SELECT * FROM player_stats WHERE LOWER(name) = LOWER(?) LIMIT 1")) {
+                ps.setString(1, trimmed);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return java.util.Optional.of(readRow(rs));
+                    }
+                }
+            } catch (SQLException e) {
+                logger.log(Level.WARNING, "Failed to look up player stats for " + trimmed, e);
+            }
+            return java.util.Optional.empty();
         }, ioExecutor);
     }
 

@@ -251,3 +251,10 @@ storage:
     username: root
     password: ""
     use-ssl: false
+
+web-dashboard:
+  # Optional built-in read-only stats web UI (ideal for Jexactyl / Pterodactyl extra port allocations)
+  enabled: false
+  bind-address: "0.0.0.0"
+  port: 8080
+  title: "Competitive Leaderboards"

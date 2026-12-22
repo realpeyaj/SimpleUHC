@@ -30,11 +30,19 @@ public record PluginConfig(
     Scoreboard scoreboard,
     Sounds sounds,
     Discord discord,
-    Storage storage
+    Storage storage,
+    WebDashboard webDashboard
 ) {
     public String storageFile() {
         return storage.file();
     }
+
+    public record WebDashboard(
+        boolean enabled,
+        String bindAddress,
+        int port,
+        String title
+    ) {}
 
     public record Storage(
         String type,
@@ -533,7 +541,13 @@ public record PluginConfig(
             cfg.getString("storage.mysql.password", ""),
             cfg.getBoolean("storage.mysql.use-ssl", false)
         );
-        return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, discord, storage);
+        var webDashboard = new WebDashboard(
+            cfg.getBoolean("web-dashboard.enabled", false),
+            cfg.getString("web-dashboard.bind-address", "0.0.0.0"),
+            Math.max(1024, Math.min(65535, cfg.getInt("web-dashboard.port", 8080))),
+            cfg.getString("web-dashboard.title", "Competitive Leaderboards")
+        );
+        return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, discord, storage, webDashboard);
     }
 
     public static String formatDuration(long totalSeconds) {
