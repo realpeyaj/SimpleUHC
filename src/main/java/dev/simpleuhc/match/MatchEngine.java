@@ -1037,7 +1037,7 @@ public final class MatchEngine {
                     for (UUID memberId : group) {
                         Player p = Bukkit.getPlayer(memberId);
                         if (p != null && p.isOnline()) {
-                            p.teleportAsync(safe);
+                            safeTeleport(p, safe, true);
                         }
                     }
                 });
@@ -1046,7 +1046,7 @@ public final class MatchEngine {
             for (UUID specId : spectators) {
                 Player s = Bukkit.getPlayer(specId);
                 if (s != null && s.isOnline()) {
-                    s.teleportAsync(specLoc);
+                    safeTeleport(s, specLoc, false);
                 }
             }
         } else if (matchWorlds != null) {
@@ -1071,7 +1071,7 @@ public final class MatchEngine {
                         for (UUID memberId : group) {
                             Player p = Bukkit.getPlayer(memberId);
                             if (p != null && p.isOnline()) {
-                                p.teleportAsync(safe);
+                                safeTeleport(p, safe, true);
                             }
                         }
                     });
@@ -1081,7 +1081,7 @@ public final class MatchEngine {
                 for (UUID specId : spectators) {
                     Player s = Bukkit.getPlayer(specId);
                     if (s != null && s.isOnline()) {
-                        s.teleportAsync(specLoc);
+                        safeTeleport(s, specLoc, false);
                     }
                 }
             });
@@ -1240,7 +1240,7 @@ public final class MatchEngine {
                 ScatterPlanner.Point2D point = ScatterPlanner.generatePoints(1, safeDiameter, 20, 16, random).getFirst();
                 int half = Math.max(16, (int) Math.floor(safeDiameter / 2.0) - 20);
                 worldManager.resolveSafeLandSurface(overworld, point.x(), point.z(), half, plugin.pluginConfig().worlds().rejectedCenterBiomes())
-                    .thenAccept(player::teleportAsync);
+                    .thenAccept(safe -> safeTeleport(player, safe, true));
             }, null);
         }
     }
@@ -1578,7 +1578,7 @@ public final class MatchEngine {
                 ScatterPlanner.Point2D pt = ScatterPlanner.generatePoints(1, safeDiameter, 16, 8, random).getFirst();
                 int half = Math.max(16, (int) Math.floor(safeDiameter / 2.0) - 16);
                 worldManager.resolveSafeLandSurface(overworld, pt.x(), pt.z(), half, cfg.worlds().rejectedCenterBiomes())
-                    .thenAccept(player::teleportAsync);
+                    .thenAccept(safe -> safeTeleport(player, safe, true));
                 return;
             }
 
@@ -1588,7 +1588,8 @@ public final class MatchEngine {
                 Location center = currentWorld.getWorldBorder().getCenter();
                 int clampedX = (int) Math.round(center.getX() + Math.max(-safeRadius, Math.min(safeRadius, loc.getX() - center.getX())));
                 int clampedZ = (int) Math.round(center.getZ() + Math.max(-safeRadius, Math.min(safeRadius, loc.getZ() - center.getZ())));
-                worldManager.resolveSafeSurface(currentWorld, clampedX, clampedZ).thenAccept(player::teleportAsync);
+                worldManager.resolveSafeSurface(currentWorld, clampedX, clampedZ)
+                    .thenAccept(safe -> safeTeleport(player, safe, true));
             }
         }, null, 1L);
     }
@@ -1901,6 +1902,25 @@ public final class MatchEngine {
             }
             resetVitals(player);
             player.getInventory().clear();
+        }, null);
+    }
+
+    private void safeTeleport(Player player, Location destination, boolean resetMotion) {
+        if (player == null || destination == null || !plugin.isEnabled()) {
+            return;
+        }
+        player.getScheduler().run(plugin, task -> {
+            if (!player.isOnline()) {
+                return;
+            }
+            if (player.isInsideVehicle()) {
+                player.leaveVehicle();
+            }
+            if (resetMotion) {
+                player.setFallDistance(0.0f);
+                player.setVelocity(new org.bukkit.util.Vector(0.0, 0.0, 0.0));
+            }
+            player.teleportAsync(destination);
         }, null);
     }
 

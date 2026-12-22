@@ -28,27 +28,38 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.Chest;
 import org.bukkit.entity.AbstractArrow;
+import org.bukkit.entity.AreaEffectCloud;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFormEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
+import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -58,6 +69,7 @@ import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -66,6 +78,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
@@ -304,7 +317,8 @@ public final class MatchListener implements Listener {
         if (!matchEngine.isMatchWorld(fromWorld)) {
             return;
         }
-        if (event.getCause() == PlayerTeleportEvent.TeleportCause.END_PORTAL) {
+        if (event.getCause() == PlayerTeleportEvent.TeleportCause.END_PORTAL
+            || event.getCause() == PlayerTeleportEvent.TeleportCause.END_GATEWAY) {
             event.setCancelled(true);
             return;
         }
@@ -315,7 +329,8 @@ public final class MatchListener implements Listener {
         PluginConfig cfg = plugin.pluginConfig();
         var worlds = matchEngine.matchWorlds();
         if (!cfg.worlds().netherEnabled() || worlds == null || worlds.nether() == null
-            || (cfg.worlds().evacuateNetherBeforeMeetup() && matchEngine.phase() == MatchPhase.MEETUP)) {
+            || (cfg.worlds().evacuateNetherBeforeMeetup()
+                && (matchEngine.phase() == MatchPhase.MEETUP || matchEngine.phase() == MatchPhase.DEATHMATCH))) {
             event.setCancelled(true);
             return;
         }
@@ -323,11 +338,30 @@ public final class MatchListener implements Listener {
         boolean goingToNether = fromWorld.getUID().equals(worlds.overworld().getUID());
         World destWorld = goingToNether ? worlds.nether() : worlds.overworld();
         double scale = goingToNether ? 0.125 : 8.0;
-        double maxCoord = Math.max(16.0, (destWorld.getWorldBorder().getSize() / 2.0) - 16.0);
+        double destRadius = destWorld.getWorldBorder().getSize() / 2.0;
+        double maxCoord = Math.max(8.0, destRadius - 24.0);
         double x = Math.max(-maxCoord, Math.min(maxCoord, event.getFrom().getX() * scale));
         double z = Math.max(-maxCoord, Math.min(maxCoord, event.getFrom().getZ() * scale));
         double y = Math.max(10.0, Math.min(goingToNether ? 118.0 : 250.0, event.getFrom().getY()));
         event.setTo(new Location(destWorld, x, y, z, event.getFrom().getYaw(), event.getFrom().getPitch()));
+        int safeMargin = Math.max(4, (int) Math.floor(destRadius - Math.max(Math.abs(x), Math.abs(z)) - 4.0));
+        event.setSearchRadius(Math.min(16, safeMargin));
+        event.setCreationRadius(Math.min(12, safeMargin));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityPortal(EntityPortalEvent event) {
+        World fromWorld = event.getFrom().getWorld();
+        if (!matchEngine.isMatchWorld(fromWorld)) {
+            return;
+        }
+        PluginConfig cfg = plugin.pluginConfig();
+        if (event.getPortalType() == org.bukkit.PortalType.ENDER
+            || !cfg.worlds().netherEnabled()
+            || (cfg.worlds().evacuateNetherBeforeMeetup()
+                && (matchEngine.phase() == MatchPhase.MEETUP || matchEngine.phase() == MatchPhase.DEATHMATCH))) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -425,6 +459,94 @@ public final class MatchListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFreezeProjectileLaunch(ProjectileLaunchEvent event) {
+        if (!(event.getEntity().getShooter() instanceof Player shooter)) {
+            return;
+        }
+        if ((matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.isDeathmatchFrozen())
+            && matchEngine.isAlive(shooter.getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPotionSplash(PotionSplashEvent event) {
+        if (!(event.getEntity().getShooter() instanceof Player thrower)) {
+            return;
+        }
+        if (!matchEngine.isMatchWorld(thrower.getWorld()) || !hasNegativeEffect(event.getPotion().getEffects())) {
+            return;
+        }
+        boolean graceOrFrozen = matchEngine.phase() == MatchPhase.GRACE
+            || matchEngine.phase() == MatchPhase.SCATTERING
+            || matchEngine.isDeathmatchFrozen();
+        boolean friendlyFire = plugin.pluginConfig().queue().friendlyFire();
+        for (var entity : event.getAffectedEntities()) {
+            if (!(entity instanceof Player victim) || victim.getUniqueId().equals(thrower.getUniqueId())) {
+                continue;
+            }
+            boolean teammate = teamManager.areTeammates(thrower.getUniqueId(), victim.getUniqueId());
+            if (graceOrFrozen || (!friendlyFire && teammate)) {
+                event.setIntensity(victim, 0.0);
+            } else if (!teammate) {
+                matchEngine.recordCombatTag(victim.getUniqueId(), thrower.getUniqueId(), thrower.getName());
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onLingeringCloudApply(AreaEffectCloudApplyEvent event) {
+        if (!(event.getEntity().getSource() instanceof Player thrower)) {
+            return;
+        }
+        if (!matchEngine.isMatchWorld(thrower.getWorld())) {
+            return;
+        }
+        boolean negative = hasNegativeEffect(event.getEntity().getCustomEffects());
+        if (!negative && event.getEntity().getBasePotionType() != null) {
+            negative = hasNegativeEffect(event.getEntity().getBasePotionType().getPotionEffects());
+        }
+        if (!negative) {
+            return;
+        }
+        boolean graceOrFrozen = matchEngine.phase() == MatchPhase.GRACE
+            || matchEngine.phase() == MatchPhase.SCATTERING
+            || matchEngine.isDeathmatchFrozen();
+        boolean friendlyFire = plugin.pluginConfig().queue().friendlyFire();
+        event.getAffectedEntities().removeIf(entity -> {
+            if (!(entity instanceof Player victim) || victim.getUniqueId().equals(thrower.getUniqueId())) {
+                return false;
+            }
+            boolean teammate = teamManager.areTeammates(thrower.getUniqueId(), victim.getUniqueId());
+            return graceOrFrozen || (!friendlyFire && teammate);
+        });
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPlayerFish(PlayerFishEvent event) {
+        if (!(event.getCaught() instanceof Player victim)) {
+            return;
+        }
+        Player fisher = event.getPlayer();
+        if (fisher.getUniqueId().equals(victim.getUniqueId()) || !matchEngine.isMatchWorld(victim.getWorld())) {
+            return;
+        }
+        if (matchEngine.phase() == MatchPhase.GRACE
+            || matchEngine.phase() == MatchPhase.SCATTERING
+            || matchEngine.isDeathmatchFrozen()) {
+            event.setCancelled(true);
+            if (matchEngine.phase() == MatchPhase.GRACE) {
+                plugin.messages().send(fisher, "match.pvp-blocked");
+            }
+            return;
+        }
+        if (!plugin.pluginConfig().queue().friendlyFire()
+            && teamManager.areTeammates(fisher.getUniqueId(), victim.getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onSpectateTarget(PlayerStartSpectatingEntityEvent event) {
         if (!plugin.pluginConfig().rules().spectatorTeammatesOnly()) {
             return;
@@ -491,6 +613,12 @@ public final class MatchListener implements Listener {
             return;
         }
         Player player = event.getPlayer();
+        if (matchEngine.isMatchWorld(player.getWorld())
+            && (matchEngine.phase() == MatchPhase.SCATTERING
+                || matchEngine.isDeathmatchFrozen()
+                || matchEngine.phase() == MatchPhase.ENDED)) {
+            return;
+        }
         if (player.getCooldown(Material.PLAYER_HEAD) > 0) {
             return;
         }
@@ -621,7 +749,8 @@ public final class MatchListener implements Listener {
         Block target = event.getBlock();
         PluginConfig cfg = plugin.pluginConfig();
         if (isProtectedLobbyAction(player, target.getWorld(), cfg)
-            || (matchEngine.isDeathmatchFrozen() && matchEngine.isAlive(player.getUniqueId()))) {
+            || ((matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.isDeathmatchFrozen())
+                && matchEngine.isAlive(player.getUniqueId()))) {
             event.setCancelled(true);
             return;
         }
@@ -676,6 +805,56 @@ public final class MatchListener implements Listener {
             && deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
             Block block = event.getBlock();
             deathmatchArena.recordOriginal(block, block.getBlockData(), true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityChangeBlock(EntityChangeBlockEvent event) {
+        if (!matchEngine.isCustomDeathmatchActive()) {
+            return;
+        }
+        Block block = event.getBlock();
+        if (!deathmatchArena.isArenaWorld(block.getWorld(), plugin.pluginConfig())) {
+            return;
+        }
+        if (event.getEntity() instanceof FallingBlock) {
+            deathmatchArena.recordOriginal(block, block.getBlockData(), true);
+        } else {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPistonExtend(BlockPistonExtendEvent event) {
+        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPistonRetract(BlockPistonRetractEvent event) {
+        if (deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onStructureGrow(StructureGrowEvent event) {
+        if (deathmatchArena.isArenaWorld(event.getWorld(), plugin.pluginConfig())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockDispense(BlockDispenseEvent event) {
+        if (!deathmatchArena.isArenaWorld(event.getBlock().getWorld(), plugin.pluginConfig())) {
+            return;
+        }
+        Material mat = event.getItem().getType();
+        if (mat == Material.LAVA_BUCKET || mat == Material.WATER_BUCKET
+            || mat == Material.POWDER_SNOW_BUCKET || mat == Material.FLINT_AND_STEEL
+            || mat == Material.FIRE_CHARGE || mat == Material.TNT) {
+            event.setCancelled(true);
         }
     }
 
@@ -928,6 +1107,35 @@ public final class MatchListener implements Listener {
         if (event.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player p) {
             return p;
         }
+        if (event.getDamager() instanceof TNTPrimed tnt && tnt.getSource() instanceof Player p) {
+            return p;
+        }
+        if (event.getDamager() instanceof AreaEffectCloud cloud && cloud.getSource() instanceof Player p) {
+            return p;
+        }
         return null;
+    }
+
+    private static boolean hasNegativeEffect(java.util.Collection<PotionEffect> effects) {
+        if (effects == null) {
+            return false;
+        }
+        for (PotionEffect effect : effects) {
+            PotionEffectType type = effect.getType();
+            if (type.equals(PotionEffectType.POISON)
+                || type.equals(PotionEffectType.INSTANT_DAMAGE)
+                || type.equals(PotionEffectType.WITHER)
+                || type.equals(PotionEffectType.WEAKNESS)
+                || type.equals(PotionEffectType.SLOWNESS)
+                || type.equals(PotionEffectType.BLINDNESS)
+                || type.equals(PotionEffectType.DARKNESS)
+                || type.equals(PotionEffectType.HUNGER)
+                || type.equals(PotionEffectType.NAUSEA)
+                || type.equals(PotionEffectType.MINING_FATIGUE)
+                || type.equals(PotionEffectType.LEVITATION)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

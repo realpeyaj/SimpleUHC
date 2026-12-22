@@ -35,10 +35,20 @@ public final class ScenarioListener implements Listener {
         }
         Material smelted = smeltedOre(block.getType());
         if (smelted != null) {
+            Player player = event.getPlayer();
+            ItemStack tool = player.getInventory().getItemInMainHand();
+            var naturalDrops = block.getDrops(tool, player);
+            if (naturalDrops.isEmpty() || tool.containsEnchantment(Enchantment.SILK_TOUCH)) {
+                return;
+            }
+            int amount = 0;
+            for (ItemStack drop : naturalDrops) {
+                amount += drop.getAmount();
+            }
             event.setDropItems(false);
             event.setExpToDrop(0);
             Location dropLoc = block.getLocation().add(0.5, 0.5, 0.5);
-            block.getWorld().dropItemNaturally(dropLoc, new ItemStack(smelted, 1));
+            block.getWorld().dropItemNaturally(dropLoc, new ItemStack(smelted, Math.max(1, amount)));
             block.getWorld().spawn(dropLoc, ExperienceOrb.class, orb -> orb.setExperience(2));
         }
     }
