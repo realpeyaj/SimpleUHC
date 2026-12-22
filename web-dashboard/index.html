@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SimpleUHC — Stats &amp; Leaderboards</title>
+  <style>
+    :root {
+      --bg: #0e1013;
+      --panel: #16191f;
+      --border: #252a33;
+      --text: #e6e8ec;
+      --muted: #8b93a2;
+      --accent: #b91c1c;
+      --accent-bright: #ef4444;
+      --gold: #eab308;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 2rem 1rem 4rem;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 1.5rem;
+    }
+    .brand { display: flex; align-items: center; gap: 0.75rem; }
+    .brand-tag {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      padding: 0.25rem 0.6rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    .brand h1 { font-size: 1.25rem; font-weight: 700; }
+    .search { display: flex; gap: 0.5rem; }
+    .search input {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      width: 210px;
+      font-size: 0.9rem;
+    }
+    .search button, .tabs button {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem 0.85rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .search button:hover, .tabs button:hover { border-color: var(--accent-bright); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+    .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+    }
+    .card-header {
+      padding: 0.9rem 1.15rem;
+      border-bottom: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 0.95rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .muted { color: var(--muted); font-weight: 400; font-size: 0.82rem; }
+    .player-result { padding: 1rem 1.15rem; display: none; }
+    .player-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+    }
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.75rem;
+    }
+    .stat-box .label { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; }
+    .stat-box .val { font-size: 1.1rem; font-weight: 700; margin-top: 0.15rem; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 0.7rem 1rem; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    tr:last-child td { border-bottom: none; }
+    .rank-1 { color: var(--gold); font-weight: 800; }
+    .rank-2 { color: #e2e8f0; font-weight: 700; }
+    .rank-3 { color: #f59e0b; font-weight: 700; }
+    .elo { color: var(--green); font-weight: 700; }
+    .empty { padding: 1.5rem; text-align: center; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <span class="brand-tag">UHC</span>
+        <h1>Competitive Leaderboards</h1>
+      </div>
+      <form class="search" id="searchForm">
+        <input id="searchInput" type="text" placeholder="Lookup player..." maxlength="32" autocomplete="off">
+        <button type="submit">Search</button>
+      </form>
+    </header>
+
+    <div class="card player-result" id="playerCard">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong id="playerTitle"></strong>
+        <button id="closePlayer" style="background:none;border:none;color:var(--muted);cursor:pointer;">Close</button>
+      </div>
+      <div class="player-grid" id="playerGrid"></div>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button data-cat="elo" class="active">ELO</button>
+      <button data-cat="wins">Wins</button>
+      <button data-cat="kills">Kills</button>
+      <button data-cat="kdr">KDR</button>
+      <button data-cat="streak">Win Streak</button>
+      <button data-cat="deaths">Deaths</button>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span id="boardTitle">Top ELO</span>
+        <span class="muted" id="updatedAt">Auto-refreshes every 30s</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Player</th>
+              <th>ELO</th>
+              <th>Wins</th>
+              <th>Win Rate</th>
+              <th>Kills</th>
+              <th>Deaths</th>
+              <th>KDR</th>
+              <th>Streak</th>
+            </tr>
+          </thead>
+          <tbody id="boardBody">
+            <tr><td colspan="9" class="empty">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span>Recent Matches</span>
+        <span class="muted">Latest 15 completed games</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Match</th>
+              <th>Mode</th>
+              <th>Winner</th>
+              <th>Kills</th>
+              <th>Players</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="6" class="empty">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const labels = { elo: "Top ELO", wins: "Top Wins", kills: "Top Kills", kdr: "Top KDR", streak: "Top Win Streak", deaths: "Most Deaths" };
+    let activeCategory = "elo";
+
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    const fmtDuration = (sec) => {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    };
+
+    async function loadBoard() {
+      document.getElementById("boardTitle").textContent = labels[activeCategory] || "Leaderboard";
+      const body = document.getElementById("boardBody");
+      try {
+        const res = await fetch(`/api/leaderboard?category=${encodeURIComponent(activeCategory)}&limit=25`);
+        const data = await res.json();
+        if (!data.entries || data.entries.length === 0) {
+          body.innerHTML = '<tr><td colspan="9" class="empty">No recorded players yet.</td></tr>';
+          return;
+        }
+        body.innerHTML = data.entries.map((p, idx) => {
+          const rank = idx + 1;
+          const cls = rank <= 3 ? `rank-${rank}` : "";
+          return `<tr>
+            <td class="${cls}">#${rank}</td>
+            <td>${esc(p.name)}</td>
+            <td class="elo">${p.elo}</td>
+            <td>${p.wins}</td>
+            <td>${p.winrate.toFixed(1)}%</td>
+            <td>${p.kills}</td>
+            <td>${p.deaths}</td>
+            <td>${p.kdr.toFixed(2)}</td>
+            <td>${p.win_streak}</td>
+          </tr>`;
+        }).join("");
+        document.getElementById("updatedAt").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      } catch {
+        body.innerHTML = '<tr><td colspan="9" class="empty">Unable to reach stats API.</td></tr>';
+      }
+    }
+
+    async function loadHistory() {
+      const body = document.getElementById("historyBody");
+      try {
+        const res = await fetch("/api/history?limit=15");
+        const data = await res.json();
+        if (!data.matches || data.matches.length === 0) {
+          body.innerHTML = '<tr><td colspan="6" class="empty">No completed matches yet.</td></tr>';
+          return;
+        }
+        body.innerHTML = data.matches.map((m) => `<tr>
+          <td class="muted">#${m.id}</td>
+          <td>${esc(m.mode)}</td>
+          <td><strong>${esc(m.winner)}</strong></td>
+          <td>${m.winner_kills}</td>
+          <td>${m.participants}</td>
+          <td>${fmtDuration(m.duration_seconds)}</td>
+        </tr>`).join("");
+      } catch {
+        body.innerHTML = '<tr><td colspan="6" class="empty">Unable to load match history.</td></tr>';
+      }
+    }
+
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      if (e.target.tagName !== "BUTTON") return;
+      document.querySelectorAll("#tabs button").forEach((b) => b.classList.remove("active"));
+      e.target.classList.add("active");
+      activeCategory = e.target.dataset.cat;
+      loadBoard();
+    });
+
+    document.getElementById("searchForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("searchInput").value.trim();
+      if (!name) return;
+      const card = document.getElementById("playerCard");
+      const title = document.getElementById("playerTitle");
+      const grid = document.getElementById("playerGrid");
+      try {
+        const res = await fetch(`/api/player?name=${encodeURIComponent(name)}`);
+        if (!res.ok) {
+          title.textContent = `Player "${name}" not found`;
+          grid.innerHTML = "";
+          card.style.display = "block";
+          return;
+        }
+        const p = await res.json();
+        title.textContent = p.name;
+        grid.innerHTML = [
+          ["ELO", p.elo],
+          ["Wins", p.wins],
+          ["Win Rate", `${p.winrate.toFixed(1)}%`],
+          ["Kills", p.kills],
+          ["Deaths", p.deaths],
+          ["KDR", p.kdr.toFixed(2)],
+          ["Games", p.games_played],
+          ["Streak", p.win_streak],
+        ].map(([k, v]) => `<div class="stat-box"><div class="label">${k}</div><div class="val">${esc(v)}</div></div>`).join("");
+        card.style.display = "block";
+      } catch {
+        title.textContent = "Lookup failed";
+        grid.innerHTML = "";
+        card.style.display = "block";
+      }
+    });
+
+    document.getElementById("closePlayer").addEventListener("click", () => {
+      document.getElementById("playerCard").style.display = "none";
+    });
+
+    loadBoard();
+    loadHistory();
+    setInterval(() => { loadBoard(); loadHistory(); }, 30000);
+  </script>
+</body>
+</html>

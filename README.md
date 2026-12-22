@@ -17,7 +17,7 @@ Designed for public competitive servers that run back-to-back matches without re
 | **World Border** | Multi-stage smooth shrinking via native `WorldBorder#changeSize(diameter, ticks)` with configurable pauses and optional Nether evacuation. |
 | **Threading** | Native `folia-supported: true` using `GlobalRegionScheduler`, `RegionScheduler`, `EntityScheduler`, `AsyncScheduler`, `teleportAsync`, and `isOwnedByCurrentRegion` checks. |
 | **Scoreboard & SFX** | Per-player Adventure sidebar (`NumberFormat.blank()` hides red score numbers) with customizable icons and subtle vanilla sound cues. |
-| **Persistence** | SQLite in WAL mode + HikariCP + in-memory cache flushed asynchronously. Tracks ELO, wins, kills, deaths, KDR, and win streaks. |
+| **Persistence** | SQLite (WAL mode) or optional MySQL/MariaDB via HikariCP + in-memory cache flushed asynchronously. Tracks ELO, wins, kills, deaths, KDR, win streaks, and match history. |
 
 ## Requirements
 
@@ -77,7 +77,13 @@ Stand where you want the queue NPC in your lobby and run `/uhc npc create [name]
 
 ### Using Alongside TAB
 
-To keep TAB active in your lobby while letting SimpleUHC take over Tablist and Nametags inside UHC matches, add `disable-condition: "%uhc_in_match%=true"` to `header-footer`, `tablist-name-formatting`, and `scoreboard-teams` in `plugins/TAB/config.yml`.
+To keep TAB active in your lobby while letting SimpleUHC take over Tablist and Nametags inside UHC matches, add `disable-condition: "%uhc_in_match%=true"` to `header-footer`, `tablist-name-formatting`, `scoreboard-teams`, `playerlist-objective`, and `belowname-objective` in `plugins/TAB/config.yml`.
+
+### Developer API & Web Dashboard
+
+- **Public Java API:** Look up `dev.simpleuhc.api.SimpleUhcApi` via `Bukkit.getServicesManager().load(SimpleUhcApi.class)` to read live match state, teams, stats, and match history, or listen to `UhcMatchStartEvent`, `UhcPhaseChangeEvent`, `UhcPlayerEliminateEvent`, and `UhcMatchEndEvent`.
+- **Storage Backend:** Defaults to zero-config SQLite (`storage.type: sqlite`). Set `storage.type: mysql` and configure `storage.mysql.*` in `config.yml` for shared MySQL/MariaDB setups.
+- **Web Stats Dashboard:** Standalone read-only web UI in [`web-dashboard/`](web-dashboard/README.md) powered by Python 3 stdlib (runs outside the JVM with zero impact on server TPS/RAM).
 
 ## Configuration
 

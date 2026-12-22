@@ -30,8 +30,22 @@ public record PluginConfig(
     Scoreboard scoreboard,
     Sounds sounds,
     Discord discord,
-    String storageFile
+    Storage storage
 ) {
+    public String storageFile() {
+        return storage.file();
+    }
+
+    public record Storage(
+        String type,
+        String file,
+        String host,
+        int port,
+        String database,
+        String username,
+        String password,
+        boolean useSsl
+    ) {}
     public record Worlds(
         String lobbyWorld,
         String matchWorldPrefix,
@@ -509,8 +523,17 @@ public record PluginConfig(
             cfg.getBoolean("discord.announce-end", true)
         );
 
-        String storageFile = cfg.getString("storage.file", "simpleuhc.db");
-        return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, discord, storageFile);
+        var storage = new Storage(
+            cfg.getString("storage.type", "sqlite").trim().toLowerCase(Locale.ROOT),
+            cfg.getString("storage.file", "simpleuhc.db"),
+            cfg.getString("storage.mysql.host", "127.0.0.1"),
+            cfg.getInt("storage.mysql.port", 3306),
+            cfg.getString("storage.mysql.database", "simpleuhc"),
+            cfg.getString("storage.mysql.username", "root"),
+            cfg.getString("storage.mysql.password", ""),
+            cfg.getBoolean("storage.mysql.use-ssl", false)
+        );
+        return new PluginConfig(worlds, queue, match, border, deathmatch, supplyCrates, rules, scenarios, lobby, staff, elo, nametags, tablist, actionBar, scoreboard, sounds, discord, storage);
     }
 
     public static String formatDuration(long totalSeconds) {

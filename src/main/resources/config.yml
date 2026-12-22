@@ -241,4 +241,13 @@ discord:
   announce-end: true
 
 storage:
+  # sqlite (default, zero-setup) or mysql (MySQL / MariaDB for multi-server networks)
+  type: sqlite
   file: simpleuhc.db
+  mysql:
+    host: 127.0.0.1
+    port: 3306
+    database: simpleuhc
+    username: root
+    password: ""
+    use-ssl: false

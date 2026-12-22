@@ -25,6 +25,7 @@ dependencies {
 
     implementation("com.zaxxer:HikariCP:6.3.0")
     implementation("org.xerial:sqlite-jdbc:3.49.1.0")
+    implementation("org.mariadb.jdbc:mariadb-java-client:3.5.3")
 
     testImplementation("io.canvasmc.canvas:canvas-api:26.3.build.1063-stable")
     testImplementation(platform("org.junit:junit-bom:5.12.2"))
@@ -52,6 +53,7 @@ tasks {
         relocate("com.zaxxer.hikari", "dev.simpleuhc.libs.hikari")
         minimize {
             exclude(dependency("org.xerial:sqlite-jdbc:.*"))
+            exclude(dependency("org.mariadb.jdbc:mariadb-java-client:.*"))
         }
     }
 

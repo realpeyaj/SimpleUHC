@@ -421,7 +421,7 @@ public final class SupplyCrateManager {
     }
 
     public boolean isProtectedStructureBlock(Block block) {
-        return block != null && protectedBlocks.contains(CratePos.of(block));
+        return block != null && !protectedBlocks.isEmpty() && protectedBlocks.contains(CratePos.of(block));
     }
 
     /**
@@ -429,7 +429,7 @@ public final class SupplyCrateManager {
      * and restore its structure blocks cleanly.
      */
     public void handleChestClose(Block chestBlock, Inventory inv) {
-        if (chestBlock == null || !inv.isEmpty()) {
+        if (cratesByChest.isEmpty() || chestBlock == null || !inv.isEmpty()) {
             return;
         }
         CratePos pos = CratePos.of(chestBlock);
@@ -444,7 +444,7 @@ public final class SupplyCrateManager {
      * If a player breaks the crate chest directly, clear its beacon beam once its drops spill out.
      */
     public void handleChestBreak(Block chestBlock) {
-        if (chestBlock == null) {
+        if (cratesByChest.isEmpty() || chestBlock == null) {
             return;
         }
         ActiveCrate crate = cratesByChest.remove(CratePos.of(chestBlock));

@@ -1,6 +1,10 @@
 package dev.simpleuhc.match;
 
 import dev.simpleuhc.SimpleUHC;
+import dev.simpleuhc.api.event.UhcMatchEndEvent;
+import dev.simpleuhc.api.event.UhcMatchStartEvent;
+import dev.simpleuhc.api.event.UhcPhaseChangeEvent;
+import dev.simpleuhc.api.event.UhcPlayerEliminateEvent;
 import dev.simpleuhc.config.Messages;
 import dev.simpleuhc.config.PluginConfig;
 import dev.simpleuhc.integration.DiscordWebhook;
@@ -81,6 +85,8 @@ public final class MatchEngine {
 
     private final AtomicBoolean cleaningUp = new AtomicBoolean(false);
     private final AtomicLong preparationToken = new AtomicLong(0L);
+    private final AtomicInteger healthVersion = new AtomicInteger(0);
+    private volatile int cachedAliveTeams = 0;
     private volatile MatchPhase phase = MatchPhase.LOBBY;
     private volatile MatchWorldManager.MatchWorlds matchWorlds;
     private volatile int lobbyCountdown = -1;
@@ -164,6 +170,14 @@ public final class MatchEngine {
         if (plugin.pluginConfig().queue().teamSize() <= 1) {
             return alive.size();
         }
+        return cachedAliveTeams;
+    }
+
+    private void refreshAliveTeamCount() {
+        if (plugin.pluginConfig().queue().teamSize() <= 1) {
+            cachedAliveTeams = alive.size();
+            return;
+        }
         Set<TeamManager.UhcTeam> teams = new HashSet<>();
         int soloCount = 0;
         for (UUID id : alive) {
@@ -174,7 +188,7 @@ public final class MatchEngine {
                 soloCount++;
             }
         }
-        return teams.size() + soloCount;
+        cachedAliveTeams = teams.size() + soloCount;
     }
 
     public boolean isAlive(UUID uuid) {
@@ -242,7 +256,15 @@ public final class MatchEngine {
     }
 
     public void setDisplayedHealth(UUID uuid, int hp) {
-        displayedHealth.put(uuid, Math.max(0, hp));
+        int clamped = Math.max(0, hp);
+        Integer prev = displayedHealth.put(uuid, clamped);
+        if (prev == null || prev != clamped) {
+            healthVersion.incrementAndGet();
+        }
+    }
+
+    public int healthVersion() {
+        return healthVersion.get();
     }
 
     public int displayedHealthOf(UUID uuid) {
@@ -587,6 +609,7 @@ public final class MatchEngine {
         }
 
         if (phase.isActiveMatch() && phase != MatchPhase.SCATTERING) {
+            refreshAliveTeamCount();
             for (CombatLogger.Entry expired : combatLogger.drainExpired(now)) {
                 eliminateOffline(expired.uuid(), expired.playerName());
             }
@@ -615,7 +638,7 @@ public final class MatchEngine {
     private void beginMatchPreparation() {
         PluginConfig cfg = plugin.pluginConfig();
         long token = preparationToken.incrementAndGet();
-        phase = MatchPhase.PREPARING;
+        setPhase(MatchPhase.PREPARING);
         lobbyCountdown = -1;
         displayedBorderDiameter = cfg.border().initialDiameter();
 
@@ -638,7 +661,7 @@ public final class MatchEngine {
                     if (preparationToken.get() != token || phase != MatchPhase.PREPARING) {
                         return;
                     }
-                    phase = MatchPhase.LOBBY;
+                    setPhase(MatchPhase.LOBBY);
                     evaluateCountdown();
                 });
                 return;
@@ -658,7 +681,7 @@ public final class MatchEngine {
 
     private void beginScatter(World overworld) {
         PluginConfig cfg = plugin.pluginConfig();
-        phase = MatchPhase.SCATTERING;
+        setPhase(MatchPhase.SCATTERING);
 
         List<UUID> readyPlayers = new ArrayList<>();
         for (UUID id : queue) {
@@ -747,7 +770,9 @@ public final class MatchEngine {
     }
 
     private void enterGracePhase(PluginConfig cfg) {
-        phase = MatchPhase.GRACE;
+        setPhase(MatchPhase.GRACE);
+        refreshAliveTeamCount();
+        healthVersion.incrementAndGet();
         matchStartedAtMillis = System.currentTimeMillis();
         phaseRemainingSeconds = cfg.match().graceSeconds();
         graceElapsedSeconds = 0L;
@@ -763,6 +788,7 @@ public final class MatchEngine {
                 (int) Math.round(cfg.border().initialDiameter() / 2.0),
                 scenarioManager.formatActiveList()
             );
+            fireEvent(new UhcMatchStartEvent(mode, initialParticipantCount, cfg.border().initialDiameter()));
         }
         if (soloTestMatch) {
             for (UUID id : alive) {
@@ -793,7 +819,7 @@ public final class MatchEngine {
             enterMeetup(cfg, true);
             return;
         }
-        phase = MatchPhase.PVP;
+        setPhase(MatchPhase.PVP);
         phaseRemainingSeconds = cfg.match().pvpSeconds();
         broadcastMatch("match.pvp-enabled", Map.of("meetup", PluginConfig.formatDuration(phaseRemainingSeconds)));
         showMatchTitle("<red><bold>PVP ENABLED</bold></red>", "<gray>Border shrinks in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
@@ -827,7 +853,7 @@ public final class MatchEngine {
     }
 
     private void enterMeetup(PluginConfig cfg, boolean pvpJustEnabled) {
-        phase = MatchPhase.MEETUP;
+        setPhase(MatchPhase.MEETUP);
         borderStageIndex = 0;
         borderPaused = false;
         meetupElapsedSeconds = 0L;
@@ -971,7 +997,7 @@ public final class MatchEngine {
     }
 
     private void enterDeathmatch(PluginConfig cfg) {
-        phase = MatchPhase.DEATHMATCH;
+        setPhase(MatchPhase.DEATHMATCH);
         waitingForDeathmatch = false;
         borderPaused = false;
         deathmatchElapsedSeconds = 0L;
@@ -1323,6 +1349,7 @@ public final class MatchEngine {
                 sendToLobby(victim);
             }
         }
+        fireEvent(new UhcPlayerEliminateEvent(victimId, victim.getName(), killerId, killerName, alive.size()));
         announceTeamEliminationIfWiped(victimId);
         scheduleWinConditionCheck();
     }
@@ -1420,6 +1447,12 @@ public final class MatchEngine {
                 "alive", String.valueOf(alive.size())
             ));
         }
+        fireEvent(new UhcPlayerEliminateEvent(
+            id, player.getName(),
+            activeTag != null ? activeTag.attackerId() : null,
+            activeTag != null ? activeTag.attackerName() : null,
+            alive.size()
+        ));
         announceTeamEliminationIfWiped(id);
         scheduleWinConditionCheck();
     }
@@ -1570,6 +1603,7 @@ public final class MatchEngine {
             "victim", name,
             "alive", String.valueOf(alive.size())
         ));
+        fireEvent(new UhcPlayerEliminateEvent(uuid, name, null, null, alive.size()));
         announceTeamEliminationIfWiped(uuid);
         checkWinCondition();
     }
@@ -1648,6 +1682,8 @@ public final class MatchEngine {
         for (UUID id : alive) {
             teamManager.teamOf(id).ifPresent(remainingTeams::add);
         }
+        refreshAliveTeamCount();
+        healthVersion.incrementAndGet();
         if (remainingTeams.size() <= 1 && !soloTestMatch) {
             String teamName = remainingTeams.isEmpty() ? "Survivors" : remainingTeams.iterator().next().name();
             int teamKills = 0;
@@ -1674,6 +1710,22 @@ public final class MatchEngine {
             0L, now, mode, winner, winnerKills, initialParticipantCount, duration
         ));
         discordWebhook.announceMatchEnd(cfg.discord(), mode, winner, winnerKills, initialParticipantCount, duration);
+        fireEvent(new UhcMatchEndEvent(mode, winner, winnerKills, initialParticipantCount, duration));
+    }
+
+    private void setPhase(MatchPhase next) {
+        MatchPhase prev = this.phase;
+        if (prev == next) {
+            return;
+        }
+        this.phase = next;
+        fireEvent(new UhcPhaseChangeEvent(prev, next));
+    }
+
+    private void fireEvent(org.bukkit.event.Event event) {
+        if (plugin.isEnabled()) {
+            Bukkit.getPluginManager().callEvent(event);
+        }
     }
 
     private void awardWin(UUID uuid, String name, PluginConfig cfg) {
@@ -1684,7 +1736,7 @@ public final class MatchEngine {
     }
 
     private void enterEndedPhase(PluginConfig cfg) {
-        phase = MatchPhase.ENDED;
+        setPhase(MatchPhase.ENDED);
         phaseRemainingSeconds = cfg.match().endDelaySeconds();
     }
 
@@ -1745,7 +1797,7 @@ public final class MatchEngine {
                 deathmatchArena.restoreArena(plugin.pluginConfig());
             }
             Runnable finish = () -> Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
-                phase = MatchPhase.LOBBY;
+                setPhase(MatchPhase.LOBBY);
                 cleaningUp.set(false);
                 scenarioManager.resetToDefaults(plugin.pluginConfig());
                 displayedBorderDiameter = plugin.pluginConfig().border().initialDiameter();
@@ -1786,6 +1838,8 @@ public final class MatchEngine {
         eliminatedThisMatch.clear();
         matchKills.clear();
         displayedHealth.clear();
+        healthVersion.incrementAndGet();
+        cachedAliveTeams = 0;
         playerCoords.clear();
         participantNames.clear();
         combatTags.clear();

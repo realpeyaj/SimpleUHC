@@ -27,6 +27,16 @@ public final class MatchHudService {
 
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
+    private record TabHeaderSnapshot(
+        long computedAtMillis,
+        String headerTemplate,
+        String footerTemplate,
+        String headerRaw,
+        String footerRaw,
+        Component header,
+        Component footer
+    ) {}
+
     private static final class HudCache {
         String lastHeader;
         String lastFooter;
@@ -47,6 +57,8 @@ public final class MatchHudService {
     private final Map<UUID, ScheduledTask> tabTasks = new ConcurrentHashMap<>();
     private final Map<UUID, HudCache> caches = new ConcurrentHashMap<>();
     private final Set<UUID> tabOverridden = ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicInteger visibilityEpoch = new java.util.concurrent.atomic.AtomicInteger(0);
+    private volatile TabHeaderSnapshot tabHeaderSnapshot;
 
     public MatchHudService(
         SimpleUHC plugin,
@@ -119,6 +131,10 @@ public final class MatchHudService {
         }
     }
 
+    public void bumpVisibilityEpoch() {
+        visibilityEpoch.incrementAndGet();
+    }
+
     public void detachAll() {
         for (ScheduledTask t : actionBarTasks.values()) {
             t.cancel();
@@ -144,23 +160,11 @@ public final class MatchHudService {
         tabOverridden.add(id);
         HudCache cache = caches.computeIfAbsent(id, k -> new HudCache());
 
-        Map<String, String> headerVars = Map.of(
-            "phase", matchEngine.phase().label(),
-            "time", PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()),
-            "alive", String.valueOf(matchEngine.alive().size()),
-            "alive_teams", String.valueOf(matchEngine.aliveTeamCount()),
-            "border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius())),
-            "scenarios", scenarioManager.formatActiveList()
-        );
-        String headerRaw = substitute(tabCfg.header(), headerVars);
-        String footerRaw = substitute(tabCfg.footer(), headerVars);
-        if (!Objects.equals(cache.lastHeader, headerRaw) || !Objects.equals(cache.lastFooter, footerRaw)) {
-            cache.lastHeader = headerRaw;
-            cache.lastFooter = footerRaw;
-            player.sendPlayerListHeaderAndFooter(
-                plugin.messages().parse(headerRaw),
-                plugin.messages().parse(footerRaw)
-            );
+        TabHeaderSnapshot headerSnap = getOrRefreshTabHeader(tabCfg);
+        if (!Objects.equals(cache.lastHeader, headerSnap.headerRaw()) || !Objects.equals(cache.lastFooter, headerSnap.footerRaw())) {
+            cache.lastHeader = headerSnap.headerRaw();
+            cache.lastFooter = headerSnap.footerRaw();
+            player.sendPlayerListHeaderAndFooter(headerSnap.header(), headerSnap.footer());
         }
 
         String listNameRaw;
@@ -186,16 +190,49 @@ public final class MatchHudService {
         }
 
         if (tabCfg.arenaOnly()) {
-            int sig = Bukkit.getOnlinePlayers().size() * 997
+            int sig = visibilityEpoch.get() * 131
+                + Bukkit.getOnlinePlayers().size() * 997
                 + matchEngine.alive().size() * 31
                 + staffManager.vanishedCount() * 7
                 + (matchEngine.isParticipantOrSpectator(id) ? 1 : 0);
-            if (sig != cache.lastVisSignature || ++cache.visResyncCounter >= 5) {
+            if (sig != cache.lastVisSignature || ++cache.visResyncCounter >= 30) {
                 cache.lastVisSignature = sig;
                 cache.visResyncCounter = 0;
                 syncArenaVisibility(player);
             }
         }
+    }
+
+    private TabHeaderSnapshot getOrRefreshTabHeader(PluginConfig.Tablist tabCfg) {
+        long now = System.currentTimeMillis();
+        TabHeaderSnapshot snap = this.tabHeaderSnapshot;
+        if (snap != null
+            && (now - snap.computedAtMillis()) < 500L
+            && Objects.equals(snap.headerTemplate(), tabCfg.header())
+            && Objects.equals(snap.footerTemplate(), tabCfg.footer())) {
+            return snap;
+        }
+        Map<String, String> headerVars = Map.of(
+            "phase", matchEngine.phase().label(),
+            "time", PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()),
+            "alive", String.valueOf(matchEngine.alive().size()),
+            "alive_teams", String.valueOf(matchEngine.aliveTeamCount()),
+            "border_radius", String.valueOf((int) Math.round(matchEngine.currentBorderRadius())),
+            "scenarios", scenarioManager.formatActiveList()
+        );
+        String headerRaw = substitute(tabCfg.header(), headerVars);
+        String footerRaw = substitute(tabCfg.footer(), headerVars);
+        Component header = (snap != null && Objects.equals(snap.headerRaw(), headerRaw))
+            ? snap.header()
+            : plugin.messages().parse(headerRaw);
+        Component footer = (snap != null && Objects.equals(snap.footerRaw(), footerRaw))
+            ? snap.footer()
+            : plugin.messages().parse(footerRaw);
+        TabHeaderSnapshot updated = new TabHeaderSnapshot(
+            now, tabCfg.header(), tabCfg.footer(), headerRaw, footerRaw, header, footer
+        );
+        this.tabHeaderSnapshot = updated;
+        return updated;
     }
 
     private void syncArenaVisibility(Player viewer) {

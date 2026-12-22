@@ -65,6 +65,10 @@ public final class ScoreboardService {
         String scenarios
     ) {}
 
+    private record AliveHp(String name, int hp) {}
+
+    private record CompiledBadge(String teamKey, Component prefix, NamedTextColor color, String playerName) {}
+
     private static final class BoardState {
         final Scoreboard board;
         final Objective objective;
@@ -73,7 +77,9 @@ public final class ScoreboardService {
         String lastTitle;
         int lastLineCount = 0;
         int lastBadgeVersion = -1;
+        int lastHpVersion = -1;
         boolean lastInMatch = false;
+        boolean lastShowHp = false;
 
         BoardState(Scoreboard board, Objective objective, String title) {
             this.board = board;
@@ -91,6 +97,12 @@ public final class ScoreboardService {
     private final Map<UUID, BoardState> states = new ConcurrentHashMap<>();
     private ScheduledTask globalTask;
     private volatile boolean unsupportedWarned = false;
+    private int cachedBadgeVersion = -1;
+    private String cachedBadgeFormat = null;
+    private boolean cachedColorPlayerName = false;
+    private List<CompiledBadge> cachedCompiledBadges = List.of();
+    private int cachedHpVersion = -1;
+    private List<AliveHp> cachedAliveHp = List.of();
 
     public ScoreboardService(
         SimpleUHC plugin,
@@ -178,12 +190,14 @@ public final class ScoreboardService {
         boolean inQueue = matchEngine.queue().contains(id);
 
         if (!inMatch && !inQueue && !sbCfg.showInLobbyIdle()) {
-            BoardState removed = states.remove(id);
-            if (removed != null) {
-                ScoreboardManager manager = Bukkit.getScoreboardManager();
-                if (manager != null) {
-                    Scoreboard main = manager.getMainScoreboard();
-                    player.getScheduler().run(plugin, task -> player.setScoreboard(main), null);
+            if (states.containsKey(id)) {
+                BoardState removed = states.remove(id);
+                if (removed != null) {
+                    ScoreboardManager manager = Bukkit.getScoreboardManager();
+                    if (manager != null) {
+                        Scoreboard main = manager.getMainScoreboard();
+                        player.getScheduler().run(plugin, task -> player.setScoreboard(main), null);
+                    }
                 }
             }
             return;
@@ -261,25 +275,34 @@ public final class ScoreboardService {
         if (cfg.nametags().enabled()) {
             int currentBadgeVersion = teamManager.badgeVersion();
             if (state.lastBadgeVersion != currentBadgeVersion || state.lastInMatch != inMatch) {
-                syncNametags(state.board, cfg.nametags(), inMatch);
+                syncNametags(state.board, cfg.nametags(), inMatch, currentBadgeVersion);
                 state.lastBadgeVersion = currentBadgeVersion;
-                state.lastInMatch = inMatch;
             }
             syncBelowNameHealth(state, cfg.nametags().showHealthBelowName(), inMatch);
+            state.lastInMatch = inMatch;
         }
     }
 
     private void syncBelowNameHealth(BoardState state, boolean enabled, boolean inMatch) {
-        Scoreboard board = state.board;
-        Objective existing = board.getObjective(HEALTH_OBJECTIVE_NAME);
-        if (!enabled || !inMatch) {
-            if (existing != null) {
-                existing.unregister();
+        boolean shouldShow = enabled && inMatch;
+        int currentHpVersion = matchEngine.healthVersion();
+        if (!shouldShow) {
+            if (state.lastShowHp) {
+                Objective existing = state.board.getObjective(HEALTH_OBJECTIVE_NAME);
+                if (existing != null) {
+                    existing.unregister();
+                }
                 state.lastShownHp.clear();
+                state.lastShowHp = false;
+                state.lastHpVersion = -1;
             }
             return;
         }
-        Objective hpObj = existing;
+        if (state.lastShowHp && state.lastHpVersion == currentHpVersion) {
+            return;
+        }
+        Scoreboard board = state.board;
+        Objective hpObj = board.getObjective(HEALTH_OBJECTIVE_NAME);
         if (hpObj == null) {
             hpObj = board.registerNewObjective(
                 HEALTH_OBJECTIVE_NAME,
@@ -289,22 +312,65 @@ public final class ScoreboardService {
             hpObj.setDisplaySlot(DisplaySlot.BELOW_NAME);
             state.lastShownHp.clear();
         }
-        for (UUID aliveId : matchEngine.alive()) {
+        List<AliveHp> snapshot = resolveAliveHpSnapshot(currentHpVersion);
+        for (AliveHp entry : snapshot) {
+            Integer prev = state.lastShownHp.get(entry.name());
+            if (prev == null || prev != entry.hp()) {
+                state.lastShownHp.put(entry.name(), entry.hp());
+                hpObj.getScore(entry.name()).setScore(entry.hp());
+            }
+        }
+        state.lastShowHp = true;
+        state.lastHpVersion = currentHpVersion;
+    }
+
+    private List<AliveHp> resolveAliveHpSnapshot(int currentHpVersion) {
+        if (cachedHpVersion == currentHpVersion) {
+            return cachedAliveHp;
+        }
+        Set<UUID> aliveIds = matchEngine.alive();
+        List<AliveHp> list = new java.util.ArrayList<>(aliveIds.size());
+        for (UUID aliveId : aliveIds) {
             Player target = Bukkit.getPlayer(aliveId);
+            if (target != null && target.isOnline()) {
+                list.add(new AliveHp(target.getName(), matchEngine.displayedHealthOf(aliveId)));
+            }
+        }
+        cachedAliveHp = list;
+        cachedHpVersion = currentHpVersion;
+        return list;
+    }
+
+    private List<CompiledBadge> resolveCompiledBadges(PluginConfig.Nametags tagCfg, int currentBadgeVersion) {
+        if (cachedBadgeVersion == currentBadgeVersion
+            && Objects.equals(cachedBadgeFormat, tagCfg.format())
+            && cachedColorPlayerName == tagCfg.colorPlayerName()) {
+            return cachedCompiledBadges;
+        }
+        Map<UUID, TeamManager.MatchBadge> badges = teamManager.allBadges();
+        List<CompiledBadge> compiled = new java.util.ArrayList<>(badges.size());
+        for (var entry : badges.entrySet()) {
+            Player target = Bukkit.getPlayer(entry.getKey());
             if (target == null || !target.isOnline()) {
                 continue;
             }
-            String name = target.getName();
-            int hp = matchEngine.displayedHealthOf(aliveId);
-            Integer prev = state.lastShownHp.get(name);
-            if (prev == null || prev != hp) {
-                state.lastShownHp.put(name, hp);
-                hpObj.getScore(name).setScore(hp);
-            }
+            TeamManager.MatchBadge badge = entry.getValue();
+            String teamKey = String.format("uhc_b%03d", badge.number());
+            Component prefix = plugin.messages().parse(tagCfg.format(), Map.of(
+                "color", badge.colorName(),
+                "number", String.valueOf(badge.number())
+            ));
+            NamedTextColor color = tagCfg.colorPlayerName() ? badge.color() : NamedTextColor.WHITE;
+            compiled.add(new CompiledBadge(teamKey, prefix, color, target.getName()));
         }
+        cachedCompiledBadges = compiled;
+        cachedBadgeVersion = currentBadgeVersion;
+        cachedBadgeFormat = tagCfg.format();
+        cachedColorPlayerName = tagCfg.colorPlayerName();
+        return compiled;
     }
 
-    private void syncNametags(Scoreboard board, PluginConfig.Nametags tagCfg, boolean inMatch) {
+    private void syncNametags(Scoreboard board, PluginConfig.Nametags tagCfg, boolean inMatch, int currentBadgeVersion) {
         if (!inMatch) {
             for (Team team : List.copyOf(board.getTeams())) {
                 if (team.getName().startsWith("uhc_b")) {
@@ -314,30 +380,19 @@ public final class ScoreboardService {
             return;
         }
 
-        Map<UUID, TeamManager.MatchBadge> badges = teamManager.allBadges();
-        Set<String> activeTeamKeys = new HashSet<>();
+        List<CompiledBadge> compiled = resolveCompiledBadges(tagCfg, currentBadgeVersion);
+        Set<String> activeTeamKeys = new HashSet<>(compiled.size());
 
-        for (var entry : badges.entrySet()) {
-            Player target = Bukkit.getPlayer(entry.getKey());
-            if (target == null || !target.isOnline()) {
-                continue;
-            }
-            TeamManager.MatchBadge badge = entry.getValue();
-            String teamKey = String.format("uhc_b%03d", badge.number());
-            activeTeamKeys.add(teamKey);
-
-            Team team = board.getTeam(teamKey);
+        for (CompiledBadge badge : compiled) {
+            activeTeamKeys.add(badge.teamKey());
+            Team team = board.getTeam(badge.teamKey());
             if (team == null) {
-                team = board.registerNewTeam(teamKey);
+                team = board.registerNewTeam(badge.teamKey());
             }
-            Component prefix = plugin.messages().parse(tagCfg.format(), Map.of(
-                "color", badge.colorName(),
-                "number", String.valueOf(badge.number())
-            ));
-            team.prefix(prefix);
-            team.color(tagCfg.colorPlayerName() ? badge.color() : NamedTextColor.WHITE);
-            if (!team.hasEntry(target.getName())) {
-                team.addEntry(target.getName());
+            team.prefix(badge.prefix());
+            team.color(badge.color());
+            if (!team.hasEntry(badge.playerName())) {
+                team.addEntry(badge.playerName());
             }
         }
 

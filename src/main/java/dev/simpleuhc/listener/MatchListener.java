@@ -131,6 +131,7 @@ public final class MatchListener implements Listener {
         matchEngine.handleReconnect(player);
         scoreboardService.attach(player);
         matchHudService.attach(player);
+        matchHudService.bumpVisibilityEpoch();
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -139,6 +140,7 @@ public final class MatchListener implements Listener {
         UUID id = player.getUniqueId();
         scoreboardService.detach(id);
         matchHudService.detach(id);
+        matchHudService.bumpVisibilityEpoch();
         staffManager.handleQuit(id);
         teamManager.handleQuit(id);
         matchEngine.handleDisconnect(player);
@@ -255,6 +257,7 @@ public final class MatchListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onWorldChange(PlayerChangedWorldEvent event) {
+        matchHudService.bumpVisibilityEpoch();
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
         PluginConfig cfg = plugin.pluginConfig();

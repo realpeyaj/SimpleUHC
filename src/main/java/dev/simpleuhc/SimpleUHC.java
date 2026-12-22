@@ -1,5 +1,6 @@
 package dev.simpleuhc;
 
+import dev.simpleuhc.api.SimpleUhcApi;
 import dev.simpleuhc.command.StaffCommand;
 import dev.simpleuhc.command.TeamCommand;
 import dev.simpleuhc.command.UhcCommand;
@@ -15,6 +16,8 @@ import dev.simpleuhc.scenario.ScenarioListener;
 import dev.simpleuhc.scenario.ScenarioManager;
 import dev.simpleuhc.staff.StaffListener;
 import dev.simpleuhc.staff.StaffManager;
+import dev.simpleuhc.storage.MysqlStatsStore;
+import dev.simpleuhc.storage.PlayerStats;
 import dev.simpleuhc.storage.SqliteStatsStore;
 import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.HostMenu;
@@ -28,6 +31,7 @@ import dev.simpleuhc.world.MatchWorldManager;
 import dev.simpleuhc.world.SupplyCrateManager;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.nio.file.Path;
@@ -54,6 +58,7 @@ public final class SimpleUHC extends JavaPlugin {
     private DiscordWebhook discordWebhook;
     private SoundEffects soundEffects;
     private PlaceholderHook placeholderHook;
+    private SimpleUhcApi publicApi;
     private io.papermc.paper.threadedregions.scheduler.ScheduledTask leaderboardRefreshTask;
 
     @Override
@@ -63,8 +68,12 @@ public final class SimpleUHC extends JavaPlugin {
         this.pluginConfig = PluginConfig.load(getConfig());
         this.messages = new Messages(this);
 
-        Path dbPath = getDataFolder().toPath().resolve(pluginConfig.storageFile());
-        this.statsStore = new SqliteStatsStore(dbPath, pluginConfig.elo().starting(), getLogger());
+        if ("mysql".equalsIgnoreCase(pluginConfig.storage().type()) || "mariadb".equalsIgnoreCase(pluginConfig.storage().type())) {
+            this.statsStore = new MysqlStatsStore(pluginConfig.storage(), pluginConfig.elo().starting(), getLogger());
+        } else {
+            Path dbPath = getDataFolder().toPath().resolve(pluginConfig.storageFile());
+            this.statsStore = new SqliteStatsStore(dbPath, pluginConfig.elo().starting(), getLogger());
+        }
         this.statsStore.init();
 
         this.worldManager = new MatchWorldManager(this);
@@ -104,6 +113,9 @@ public final class SimpleUHC extends JavaPlugin {
             this.placeholderHook.register();
         }
 
+        this.publicApi = createPublicApi();
+        Bukkit.getServicesManager().register(SimpleUhcApi.class, publicApi, this, ServicePriority.Normal);
+
         matchEngine.startTicker();
         scoreboardService.reattachAll();
         matchHudService.reattachAll();
@@ -122,6 +134,10 @@ public final class SimpleUHC extends JavaPlugin {
         if (leaderboardRefreshTask != null) {
             leaderboardRefreshTask.cancel();
             leaderboardRefreshTask = null;
+        }
+        if (publicApi != null) {
+            Bukkit.getServicesManager().unregister(SimpleUhcApi.class, publicApi);
+            publicApi = null;
         }
         if (placeholderHook != null) {
             placeholderHook.unregister();
@@ -217,6 +233,65 @@ public final class SimpleUHC extends JavaPlugin {
 
     public TeamManager teamManager() {
         return teamManager;
+    }
+
+    private SimpleUhcApi createPublicApi() {
+        return new SimpleUhcApi() {
+            @Override
+            public dev.simpleuhc.match.MatchPhase phase() {
+                return matchEngine.phase();
+            }
+
+            @Override
+            public java.util.Set<java.util.UUID> alivePlayers() {
+                return matchEngine.alive();
+            }
+
+            @Override
+            public java.util.Set<java.util.UUID> queuedPlayers() {
+                return matchEngine.queue();
+            }
+
+            @Override
+            public int aliveTeamCount() {
+                return matchEngine.aliveTeamCount();
+            }
+
+            @Override
+            public boolean isParticipantOrSpectator(java.util.UUID uuid) {
+                return matchEngine.isParticipantOrSpectator(uuid);
+            }
+
+            @Override
+            public int matchKillsOf(java.util.UUID uuid) {
+                return matchEngine.killsOf(uuid);
+            }
+
+            @Override
+            public double currentBorderRadius() {
+                return matchEngine.currentBorderRadius();
+            }
+
+            @Override
+            public PlayerStats cachedStats(java.util.UUID uuid, String fallbackName) {
+                return statsStore.getCached(uuid, fallbackName);
+            }
+
+            @Override
+            public java.util.concurrent.CompletableFuture<java.util.List<PlayerStats>> topByElo(int limit) {
+                return statsStore.topByElo(limit);
+            }
+
+            @Override
+            public java.util.List<PlayerStats> cachedLeaderboard(StatsStore.LeaderboardCategory category) {
+                return statsStore.getCachedTop(category);
+            }
+
+            @Override
+            public java.util.concurrent.CompletableFuture<java.util.List<StatsStore.MatchRecord>> recentMatches(int limit) {
+                return statsStore.recentMatches(limit);
+            }
+        };
     }
 
     private void mergeMissingConfigDefaults() {
