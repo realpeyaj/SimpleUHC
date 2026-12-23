@@ -183,7 +183,7 @@ elo:
 
 nametags:
   enabled: true
-  format: "<{color}>{number}\u2009⚑</{color}> "
+  format: "<{color}>⚑ [{number}]</{color}> "
   color-player-name: true
   show-health-below-name: true
 
