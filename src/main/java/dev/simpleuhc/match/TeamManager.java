@@ -21,17 +21,23 @@ public final class TeamManager {
         private final String name;
         private UUID leader;
         private final int preferredSlot;
+        private final boolean autoFilled;
         private volatile boolean open = true;
         private final Set<UUID> members = ConcurrentHashMap.newKeySet();
 
         UhcTeam(String name, UUID leader) {
-            this(name, leader, 0);
+            this(name, leader, 0, false);
         }
 
         UhcTeam(String name, UUID leader, int preferredSlot) {
+            this(name, leader, preferredSlot, false);
+        }
+
+        UhcTeam(String name, UUID leader, int preferredSlot, boolean autoFilled) {
             this.name = name;
             this.leader = leader;
             this.preferredSlot = preferredSlot;
+            this.autoFilled = autoFilled;
             this.members.add(leader);
         }
 
@@ -45,6 +51,10 @@ public final class TeamManager {
 
         public int preferredSlot() {
             return preferredSlot;
+        }
+
+        public boolean isAutoFilled() {
+            return autoFilled;
         }
 
         public boolean isOpen() {
@@ -312,7 +322,7 @@ public final class TeamManager {
             while (teamsByKey.containsKey(autoName.toLowerCase())) {
                 autoName = autoName + "x";
             }
-            UhcTeam autoTeam = new UhcTeam(autoName, autoMembers.getFirst());
+            UhcTeam autoTeam = new UhcTeam(autoName, autoMembers.getFirst(), 0, true);
             for (UUID member : autoMembers) {
                 autoTeam.members.add(member);
                 playerTeams.put(member, autoTeam);
@@ -377,6 +387,24 @@ public final class TeamManager {
         if (!matchBadges.isEmpty()) {
             matchBadges.clear();
             badgeVersion.incrementAndGet();
+        }
+    }
+
+    public void clearAutoFilledTeams() {
+        synchronized (teamLock) {
+            var it = teamsByKey.entrySet().iterator();
+            while (it.hasNext()) {
+                UhcTeam team = it.next().getValue();
+                if (!team.isAutoFilled()) {
+                    continue;
+                }
+                it.remove();
+                for (UUID memberId : team.members()) {
+                    playerTeams.remove(memberId, team);
+                    teamChatToggled.remove(memberId);
+                }
+            }
+            clearMatchBadges();
         }
     }
 

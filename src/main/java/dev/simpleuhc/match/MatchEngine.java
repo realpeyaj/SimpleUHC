@@ -96,6 +96,7 @@ public final class MatchEngine {
     private volatile MatchPhase phase = MatchPhase.LOBBY;
     private volatile MatchWorldManager.MatchWorlds matchWorlds;
     private volatile int lobbyCountdown = -1;
+    private volatile boolean countdownPaused = false;
     private volatile long phaseRemainingSeconds = 0L;
     private volatile long graceElapsedSeconds = 0L;
     private volatile long meetupElapsedSeconds = 0L;
@@ -298,7 +299,7 @@ public final class MatchEngine {
     }
 
     public int displayedHealthOf(UUID uuid) {
-        return displayedHealth.getOrDefault(uuid, 20);
+        return displayedHealth.getOrDefault(uuid, (int) Math.round(activeMatchMaxHealth));
     }
 
     public void updatePlayerCoords(UUID uuid, UUID worldUid, double x, double z, String name) {
@@ -315,6 +316,21 @@ public final class MatchEngine {
 
     public int lobbyCountdown() {
         return lobbyCountdown;
+    }
+
+    public boolean isCountdownPaused() {
+        return countdownPaused;
+    }
+
+    public boolean toggleCountdownPause() {
+        if (phase != MatchPhase.LOBBY) {
+            return countdownPaused;
+        }
+        countdownPaused = !countdownPaused;
+        if (!countdownPaused) {
+            evaluateCountdown();
+        }
+        return countdownPaused;
     }
 
     public double currentBorderRadius() {
@@ -687,7 +703,7 @@ public final class MatchEngine {
     }
 
     private void tickLobby() {
-        if (lobbyCountdown < 0) {
+        if (lobbyCountdown < 0 || countdownPaused) {
             return;
         }
         if (lobbyCountdown <= 5 && lobbyCountdown >= 1) {
@@ -708,6 +724,7 @@ public final class MatchEngine {
         long token = preparationToken.incrementAndGet();
         setPhase(MatchPhase.PREPARING);
         lobbyCountdown = -1;
+        countdownPaused = false;
         displayedBorderDiameter = cfg.border().initialDiameter();
         activeMatchNaturalRegen = cfg.rules().naturalRegeneration();
         activeMatchMaxHealth = cfg.rules().maxHealth();
@@ -921,6 +938,7 @@ public final class MatchEngine {
             }
         }
         broadcastMatch("match.final-heal", Map.of());
+        showMatchTitle("<green><bold>FINAL HEAL</bold></green>", "<gray>All players healed to full</gray>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.FINAL_HEAL);
     }
 
@@ -1914,7 +1932,40 @@ public final class MatchEngine {
         discordWebhook.announceMatchEnd(
             cfg.discord(), mode, webhookWinnerLabel, winnerKills, initialParticipantCount, duration, winningMembers, topKillers
         );
+        broadcastMatchSummary(historyWinner, duration, topKillers);
         fireEvent(new UhcMatchEndEvent(mode, historyWinner, winnerKills, initialParticipantCount, duration));
+    }
+
+    private void broadcastMatchSummary(String winnerDisplay, long durationSeconds, List<DiscordWebhook.TopKiller> topKillers) {
+        Messages msg = plugin.messages();
+        var header = msg.parse("<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> <gray>Match Summary</gray>");
+        var line1 = msg.parse(
+            "<gray>Winner:</gray> <gold><bold>" + winnerDisplay + "</bold></gold>"
+                + " <dark_gray>│</dark_gray> <gray>Duration:</gray> <white>" + PluginConfig.formatDuration(durationSeconds) + "</white>"
+        );
+        net.kyori.adventure.text.Component line2 = null;
+        if (topKillers != null && !topKillers.isEmpty()) {
+            StringBuilder sb = new StringBuilder("<gray>Top Killers:</gray> ");
+            for (int i = 0; i < topKillers.size(); i++) {
+                DiscordWebhook.TopKiller tk = topKillers.get(i);
+                if (i > 0) {
+                    sb.append(" <dark_gray>·</dark_gray> ");
+                }
+                sb.append("<white>").append(i + 1).append(". ").append(tk.name())
+                    .append("</white> <dark_gray>(</dark_gray><gold>").append(tk.kills()).append("</gold><dark_gray>)</dark_gray>");
+            }
+            line2 = msg.parse(sb.toString());
+        }
+        for (UUID id : matchAudience()) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null && p.isOnline()) {
+                p.sendMessage(header);
+                p.sendMessage(line1);
+                if (line2 != null) {
+                    p.sendMessage(line2);
+                }
+            }
+        }
     }
 
     private void setPhase(MatchPhase next) {
@@ -2050,11 +2101,9 @@ public final class MatchEngine {
         deathLocations.clear();
         combatLogger.clear();
         supplyCrates.clearAll();
-        teamManager.clearMatchBadges();
-        if (plugin.pluginConfig().queue().teamSize() > 1) {
-            teamManager.clearAll();
-        }
+        teamManager.clearAutoFilledTeams();
         lobbyCountdown = -1;
+        countdownPaused = false;
         phaseRemainingSeconds = 0L;
         graceElapsedSeconds = 0L;
         meetupElapsedSeconds = 0L;

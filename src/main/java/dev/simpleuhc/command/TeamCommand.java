@@ -16,11 +16,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 public final class TeamCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBCOMMANDS = List.of("gui", "lock", "create", "invite", "accept", "leave", "chat", "info");
+    private static final List<String> SUBCOMMANDS = List.of("gui", "lock", "coords", "create", "invite", "accept", "leave", "chat", "info");
 
     private final SimpleUHC plugin;
     private final TeamManager teamManager;
@@ -146,6 +147,26 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
                 boolean enabled = teamManager.toggleTeamChat(player.getUniqueId());
                 msg.send(player, "team.chat-toggled", Map.of("state", enabled ? "ON" : "OFF"));
             }
+            case "coords", "c", "pos" -> {
+                Optional<TeamManager.UhcTeam> teamOpt = teamManager.teamOf(player.getUniqueId());
+                if (teamOpt.isEmpty()) {
+                    msg.send(player, "team.not-in-team");
+                    return true;
+                }
+                var loc = player.getLocation();
+                int hp = Math.max(0, (int) Math.ceil(player.getHealth() + player.getAbsorptionAmount()));
+                var ping = msg.parse(
+                    "<aqua>[Team]</aqua> <white>" + player.getName() + "</white> <gray>is at</gray> <yellow>"
+                        + loc.getBlockX() + ", " + loc.getBlockY() + ", " + loc.getBlockZ()
+                        + "</yellow> <dark_gray>(</dark_gray><red>" + hp + " HP</red><dark_gray>)</dark_gray>"
+                );
+                for (UUID memberId : teamOpt.get().members()) {
+                    Player member = Bukkit.getPlayer(memberId);
+                    if (member != null && member.isOnline()) {
+                        member.sendMessage(ping);
+                    }
+                }
+            }
             case "info" -> {
                 Optional<TeamManager.UhcTeam> teamOpt = teamManager.teamOf(player.getUniqueId());
                 if (teamOpt.isEmpty()) {
@@ -161,7 +182,7 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
                     .collect(Collectors.joining(", "));
                 player.sendMessage(msg.parse("<gold><bold>" + team.name() + "</bold></gold> <dark_gray>│</dark_gray> <white>" + members + "</white>"));
             }
-            default -> player.sendMessage(msg.parse("<gray>Usage: /team <create|invite|accept|leave|chat|info></gray>"));
+            default -> player.sendMessage(msg.parse("<gray>Usage: /team <gui|lock|coords|create|invite|accept|leave|chat|info></gray>"));
         }
         return true;
     }

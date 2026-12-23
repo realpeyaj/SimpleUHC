@@ -188,5 +188,11 @@ final class MatchSystemsTest {
         assertEquals(5, teams.badgeOf(leader).orElseThrow().number());
         assertEquals(5, teams.badgeOf(friend).orElseThrow().number());
         assertEquals(1, teams.badgeOf(stranger).orElseThrow().number());
+
+        // Clearing auto-filled teams preserves voluntary parties between matches
+        teams.clearAutoFilledTeams();
+        assertTrue(teams.areTeammates(leader, friend));
+        assertEquals(5, teams.teamOf(leader).orElseThrow().preferredSlot());
+        assertTrue(teams.teamOf(stranger).isEmpty());
     }
 }

@@ -450,6 +450,9 @@ public final class ScoreboardService {
         if (phase == MatchPhase.PREPARING) {
             statusLabel = "Preparing:";
             status = plugin.worldManager().standbyProgressPercent() + "%";
+        } else if (phase == MatchPhase.LOBBY && matchEngine.isCountdownPaused()) {
+            statusLabel = "Status:";
+            status = "Paused";
         } else if (phase == MatchPhase.LOBBY && matchEngine.lobbyCountdown() >= 0) {
             statusLabel = "Starting in:";
             status = formatCountdown(matchEngine.lobbyCountdown());

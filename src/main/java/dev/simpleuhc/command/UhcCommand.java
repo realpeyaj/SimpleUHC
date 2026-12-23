@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "tp", "host", "start", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "resetstats", "top", "history", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "tp", "host", "start", "pause", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "resetstats", "top", "history", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
     );
     private static final List<String> MODE_PRESETS = List.of("solo", "duo", "trio", "squad", "to2", "to3", "to4");
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
@@ -121,6 +121,21 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 plugin.hostMenu().open(player);
             }
             case "start" -> handleStart(sender, args, msg);
+            case "pause" -> {
+                if (!sender.hasPermission("simpleuhc.host")) {
+                    msg.send(sender, "general.no-permission");
+                    return true;
+                }
+                if (matchEngine.phase() != MatchPhase.LOBBY) {
+                    msg.send(sender, "queue.match-running");
+                    return true;
+                }
+                boolean paused = matchEngine.toggleCountdownPause();
+                sender.sendMessage(msg.parse(
+                    "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> "
+                        + (paused ? "<yellow>Queue countdown paused.</yellow>" : "<green>Queue countdown resumed.</green>")
+                ));
+            }
             case "stop" -> {
                 if (!sender.hasPermission("simpleuhc.host")) {
                     msg.send(sender, "general.no-permission");
@@ -738,7 +753,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             case "tp" -> sender.hasPermission("simpleuhc.staff")
                 || (sender instanceof Player p && matchEngine.isSpectator(p.getUniqueId()));
             case "debug" -> sender.hasPermission("simpleuhc.staff");
-            case "host", "start", "stop", "skip", "mode", "size" -> sender.hasPermission("simpleuhc.host");
+            case "host", "start", "pause", "stop", "skip", "mode", "size" -> sender.hasPermission("simpleuhc.host");
             case "crate", "resetstats", "setlobby", "setdeathmatch", "npc", "holo", "reload" -> sender.hasPermission("simpleuhc.admin");
             default -> false;
         };
