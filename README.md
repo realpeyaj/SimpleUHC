@@ -80,4 +80,6 @@
   <a href="https://uhc.peyaj.lol/docs"><img src="https://img.shields.io/badge/Docs-Documentation-dc2626?style=for-the-badge&logo=gitbook&logoColor=white&labelColor=141816" alt="Docs" /></a>
   &nbsp;
   <a href="https://stats.peyaj.lol"><img src="https://img.shields.io/badge/Stats-Live%20Leaderboard-dc2626?style=for-the-badge&logo=chartdotjs&logoColor=white&labelColor=141816" alt="Live Stats" /></a>
+  &nbsp;
+  <a href="https://faststats.dev/project/uhc-royale"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fapi.faststats.dev%2Fv0%2Fshields%2Fuhc-royale%3Fmetric%3Dservers%26icon%3D1%26color%3Ddc2626&style=for-the-badge&labelColor=141816" alt="FastStats Servers" /></a>
 </p>
