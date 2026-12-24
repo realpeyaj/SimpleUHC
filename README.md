@@ -83,3 +83,12 @@
   &nbsp;
   <a href="https://faststats.dev/project/uhc-royale"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fapi.faststats.dev%2Fv0%2Fshields%2Fuhc-royale%3Fmetric%3Dservers%26icon%3D1%26color%3Ddc2626&style=for-the-badge&labelColor=141816" alt="FastStats Servers" /></a>
 </p>
+
+<p align="center">
+  <a href="https://faststats.dev/project/uhc-royale/dashboards/minecraft-plugin">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="https://faststats.dev/embed/default:dc001448-e9af-44c0-9fde-4e5ca45491d1:servers-and-players.svg?w=960&h=340&theme=light" />
+      <img src="https://faststats.dev/embed/default:dc001448-e9af-44c0-9fde-4e5ca45491d1:servers-and-players.svg?w=960&h=340&theme=dark" alt="Servers &amp; Players" />
+    </picture>
+  </a>
+</p>
