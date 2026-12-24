@@ -3,7 +3,7 @@ plugins {
     id("com.gradleup.shadow") version "9.6.1"
 }
 
-group = "dev.simpleuhc"
+group = "dev.uhcroyale"
 version = "1.0"
 
 java {
@@ -57,8 +57,8 @@ tasks {
 
     shadowJar {
         archiveClassifier.set("")
-        relocate("com.zaxxer.hikari", "dev.simpleuhc.libs.hikari")
-        relocate("dev.faststats", "dev.simpleuhc.libs.faststats")
+        relocate("com.zaxxer.hikari", "dev.uhcroyale.libs.hikari")
+        relocate("dev.faststats", "dev.uhcroyale.libs.faststats")
         minimize {
             exclude(dependency("org.mariadb.jdbc:mariadb-java-client:.*"))
             exclude(dependency("dev.faststats.*:.*"))

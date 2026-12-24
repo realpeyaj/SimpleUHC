@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Standalone, read-only SimpleUHC Web Stats Dashboard server.
+Standalone, read-only UHCRoyale Web Stats Dashboard server.
 Zero external dependencies for SQLite (uses Python 3 stdlib only, ~15 MB RAM,
-reads simpleuhc.db in SQLite WAL read-only mode so it never locks Minecraft).
+reads uhcroyale.db in SQLite WAL read-only mode so it never locks Minecraft).
 """
 
 from __future__ import annotations
@@ -200,14 +200,14 @@ def make_handler(reader: StatsReader, index_bytes: bytes):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="SimpleUHC Read-Only Web Stats Dashboard")
+    parser = argparse.ArgumentParser(description="UHCRoyale Read-Only Web Stats Dashboard")
     parser.add_argument("--host", default=os.getenv("UHC_WEB_HOST", "0.0.0.0"))
     parser.add_argument("--port", type=int, default=int(os.getenv("UHC_WEB_PORT", "8080")))
     parser.add_argument("--db-type", choices=("sqlite", "mysql"), default=os.getenv("UHC_DB_TYPE", "sqlite"))
-    parser.add_argument("--db", default=os.getenv("UHC_SQLITE_PATH", "./simpleuhc.db"))
+    parser.add_argument("--db", default=os.getenv("UHC_SQLITE_PATH", "./uhcroyale.db"))
     parser.add_argument("--mysql-host", default=os.getenv("UHC_MYSQL_HOST", "127.0.0.1"))
     parser.add_argument("--mysql-port", type=int, default=int(os.getenv("UHC_MYSQL_PORT", "3306")))
-    parser.add_argument("--mysql-database", default=os.getenv("UHC_MYSQL_DATABASE", "simpleuhc"))
+    parser.add_argument("--mysql-database", default=os.getenv("UHC_MYSQL_DATABASE", "uhcroyale"))
     parser.add_argument("--mysql-user", default=os.getenv("UHC_MYSQL_USER", "root"))
     parser.add_argument("--mysql-password", default=os.getenv("UHC_MYSQL_PASSWORD", ""))
     args = parser.parse_args()
@@ -215,7 +215,7 @@ def main() -> None:
     index_bytes = STATIC_INDEX.read_bytes()
     reader = StatsReader(args)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(reader, index_bytes))
-    print(f"SimpleUHC Dashboard listening on http://{args.host}:{args.port} ({args.db_type})")
+    print(f"UHCRoyale Dashboard listening on http://{args.host}:{args.port} ({args.db_type})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
