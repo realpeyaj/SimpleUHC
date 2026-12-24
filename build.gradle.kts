@@ -22,12 +22,15 @@ repositories {
 dependencies {
     compileOnly("io.canvasmc.canvas:canvas-api:26.3.build.1063-stable")
     compileOnly("me.clip:placeholderapi:2.11.6")
+    compileOnly("org.xerial:sqlite-jdbc:3.49.1.0")
 
-    implementation("com.zaxxer:HikariCP:6.3.0")
-    implementation("org.xerial:sqlite-jdbc:3.49.1.0")
+    implementation("com.zaxxer:HikariCP:6.3.0") {
+        exclude(group = "org.slf4j")
+    }
     implementation("org.mariadb.jdbc:mariadb-java-client:3.5.3")
 
     testImplementation("io.canvasmc.canvas:canvas-api:26.3.build.1063-stable")
+    testImplementation("org.xerial:sqlite-jdbc:3.49.1.0")
     testImplementation(platform("org.junit:junit-bom:5.12.2"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -52,7 +55,6 @@ tasks {
         archiveClassifier.set("")
         relocate("com.zaxxer.hikari", "dev.simpleuhc.libs.hikari")
         minimize {
-            exclude(dependency("org.xerial:sqlite-jdbc:.*"))
             exclude(dependency("org.mariadb.jdbc:mariadb-java-client:.*"))
         }
     }
