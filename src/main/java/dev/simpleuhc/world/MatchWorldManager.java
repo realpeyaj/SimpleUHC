@@ -1,7 +1,6 @@
 package dev.simpleuhc.world;
 
 import dev.simpleuhc.config.PluginConfig;
-import io.canvasmc.canvas.WorldUnloadResult;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.GameRules;
@@ -414,7 +413,7 @@ public final class MatchWorldManager {
                     .seed(seed)
             );
             if (overworld == null) {
-                handle.future.completeExceptionally(new IllegalStateException("Canvas createWorld returned null for " + baseName));
+                handle.future.completeExceptionally(new IllegalStateException("createWorld returned null for " + baseName));
                 return;
             }
             overworld.setAutoSave(false);
@@ -1099,6 +1098,17 @@ public final class MatchWorldManager {
         return future;
     }
 
+    private static final boolean HAS_CANVAS_UNLOAD = detectCanvasUnload();
+
+    private static boolean detectCanvasUnload() {
+        try {
+            Class.forName("io.canvasmc.canvas.WorldUnloadResult");
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
+
     private void attemptUnload(World world, String name, Path folder, int attempt, CompletableFuture<Boolean> future) {
         if (!plugin.isEnabled()) {
             future.complete(false);
@@ -1109,24 +1119,41 @@ public final class MatchWorldManager {
                 deleteAsync(folder, future);
                 return;
             }
-            Bukkit.getServer().unloadWorldAsync(world, false, result -> {
-                if (result.isSuccess()) {
-                    deleteAsync(folder, future);
-                    return;
-                }
-                boolean retryable = result == WorldUnloadResult.FAIL_PLAYERS_PRESENT
-                    || result == WorldUnloadResult.FAIL_PLAYERS_JOINING;
-                if (retryable && attempt < 4 && plugin.isEnabled()) {
-                    Bukkit.getGlobalRegionScheduler().runDelayed(
-                        plugin,
-                        retryTask -> attemptUnload(world, name, folder, attempt + 1, future),
-                        20L
-                    );
-                    return;
-                }
-                plugin.getLogger().warning("unloadWorldAsync failed for " + name + " after " + attempt + " attempt(s): " + result);
-                future.complete(false);
-            });
+            if (HAS_CANVAS_UNLOAD) {
+                CanvasWorldUnloader.unloadAsync(world, (ok, reason) -> {
+                    if (ok) {
+                        deleteAsync(folder, future);
+                        return;
+                    }
+                    boolean retryable = reason != null && reason.startsWith("RETRY:");
+                    if (retryable && attempt < 4 && plugin.isEnabled()) {
+                        Bukkit.getGlobalRegionScheduler().runDelayed(
+                            plugin,
+                            retryTask -> attemptUnload(world, name, folder, attempt + 1, future),
+                            20L
+                        );
+                        return;
+                    }
+                    plugin.getLogger().warning("unloadWorldAsync failed for " + name + " after " + attempt + " attempt(s): " + reason);
+                    future.complete(false);
+                });
+                return;
+            }
+            // Standard Paper / Purpur synchronous unload on GlobalRegionScheduler (main thread)
+            if (Bukkit.unloadWorld(world, false)) {
+                deleteAsync(folder, future);
+                return;
+            }
+            if (attempt < 4 && plugin.isEnabled()) {
+                Bukkit.getGlobalRegionScheduler().runDelayed(
+                    plugin,
+                    retryTask -> attemptUnload(world, name, folder, attempt + 1, future),
+                    20L
+                );
+                return;
+            }
+            plugin.getLogger().warning("unloadWorld failed for " + name + " after " + attempt + " attempt(s).");
+            future.complete(false);
         });
     }
 

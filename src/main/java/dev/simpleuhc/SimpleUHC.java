@@ -103,10 +103,15 @@ public final class SimpleUHC extends JavaPlugin {
         this.teamMenu = new dev.simpleuhc.ui.TeamMenu(this, matchEngine, teamManager);
 
         var pm = Bukkit.getPluginManager();
-        pm.registerEvents(new MatchListener(
+        MatchListener matchListener = new MatchListener(
             this, matchEngine, worldManager, deathmatchArena, supplyCrateManager, teamManager,
             goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu, hostMenu, teamMenu
-        ), this);
+        );
+        pm.registerEvents(matchListener, this);
+        boolean canvasMode = hasClass("io.canvasmc.canvas.event.PlayerRespawnAsyncEvent");
+        if (canvasMode) {
+            pm.registerEvents(new dev.simpleuhc.listener.CanvasRespawnBridge(matchListener), this);
+        }
         pm.registerEvents(new ScenarioListener(this, matchEngine, scenarioManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
 
@@ -139,7 +144,19 @@ public final class SimpleUHC extends JavaPlugin {
         this.leaderboardRefreshTask = Bukkit.getAsyncScheduler().runAtFixedRate(
             this, task -> statsStore.refreshLeaderboards(), 30L, 30L, TimeUnit.SECONDS
         );
-        getLogger().info("UHCRoyale enabled (Canvas/Folia region-threaded mode).");
+        String runtimeLabel = canvasMode
+            ? "Canvas/Folia region-threaded"
+            : (hasClass("io.papermc.paper.threadedregions.RegionizedServer") ? "Folia region-threaded" : "Paper");
+        getLogger().info("UHCRoyale enabled (" + runtimeLabel + " mode).");
+    }
+
+    private static boolean hasClass(String className) {
+        try {
+            Class.forName(className);
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
     }
 
     @Override

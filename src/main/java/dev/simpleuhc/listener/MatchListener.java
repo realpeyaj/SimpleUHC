@@ -54,8 +54,6 @@ import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
-import io.canvasmc.canvas.event.PlayerPostRespawnAsyncEvent;
-import io.canvasmc.canvas.event.PlayerRespawnAsyncEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -219,22 +217,12 @@ public final class MatchListener implements Listener {
         handleRespawn(event.getPlayer(), event::setRespawnLocation);
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onPlayerRespawnAsync(PlayerRespawnAsyncEvent event) {
-        handleRespawn(event.getPlayer(), event::setRespawnLocation);
-    }
-
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerPostRespawn(PlayerPostRespawnEvent event) {
         handlePostRespawn(event.getPlayer());
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onPlayerPostRespawnAsync(PlayerPostRespawnAsyncEvent event) {
-        handlePostRespawn(event.getPlayer());
-    }
-
-    private void handleRespawn(Player player, Consumer<Location> setRespawnLocation) {
+    void handleRespawn(Player player, Consumer<Location> setRespawnLocation) {
         UUID id = player.getUniqueId();
         PluginConfig cfg = plugin.pluginConfig();
         Location deathLoc = matchEngine.deathLocationOf(id);
@@ -264,7 +252,7 @@ public final class MatchListener implements Listener {
         }
     }
 
-    private void handlePostRespawn(Player player) {
+    void handlePostRespawn(Player player) {
         UUID id = player.getUniqueId();
         PluginConfig cfg = plugin.pluginConfig();
         Location spectateTarget = pendingSpectateTarget.remove(id);
