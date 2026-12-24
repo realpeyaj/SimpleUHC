@@ -36,6 +36,18 @@ public final class PlaceholderHook extends PlaceholderExpansion {
         this.statsStore = statsStore;
     }
 
+    public static Runnable registerBridge(
+        SimpleUHC plugin,
+        MatchEngine matchEngine,
+        TeamManager teamManager,
+        ScenarioManager scenarioManager,
+        StatsStore statsStore
+    ) {
+        PlaceholderHook hook = new PlaceholderHook(plugin, matchEngine, teamManager, scenarioManager, statsStore);
+        hook.register();
+        return hook::unregister;
+    }
+
     @Override
     public @NotNull String getIdentifier() {
         return "uhc";

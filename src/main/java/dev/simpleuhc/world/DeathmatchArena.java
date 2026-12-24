@@ -64,9 +64,11 @@ public final class DeathmatchArena {
     }
 
     public Location getArenaCenter(PluginConfig config) {
-        if (customCenter != null && customCenter.getWorld() != null) {
+        if (customCenter != null && customCenter.getWorld() != null
+            && Bukkit.getWorld(customCenter.getWorld().getUID()) != null) {
             return customCenter.clone();
         }
+        customCenter = null;
         var cfg = plugin.getConfig();
         if (cfg.isConfigurationSection("deathmatch.center")) {
             String worldName = cfg.getString("deathmatch.center.world", config.deathmatch().world());
@@ -127,14 +129,17 @@ public final class DeathmatchArena {
         if (world == null || !"WORLD".equalsIgnoreCase(config.deathmatch().mode())) {
             return false;
         }
-        if (arenaWorldResolved) {
-            return cachedArenaWorldUid != null && world.getUID().equals(cachedArenaWorldUid);
+        if (arenaWorldResolved && cachedArenaWorldUid != null && Bukkit.getWorld(cachedArenaWorldUid) != null) {
+            return world.getUID().equals(cachedArenaWorldUid);
         }
         Location center = getArenaCenter(config);
         UUID uid = (center != null && center.getWorld() != null) ? center.getWorld().getUID() : null;
-        cachedArenaWorldUid = uid;
-        arenaWorldResolved = true;
-        return uid != null && world.getUID().equals(uid);
+        if (uid != null) {
+            cachedArenaWorldUid = uid;
+            arenaWorldResolved = true;
+            return world.getUID().equals(uid);
+        }
+        return false;
     }
 
     /**

@@ -100,20 +100,28 @@ public final class MatchWorldManager {
         }
         List<World> loaded = Bukkit.getWorlds();
         if (!loaded.isEmpty()) {
-            cachedLobbyWorldUid = loaded.getFirst().getUID();
+            // Do not cache fallback world UID so a late-loaded Worlds plugin lobby world is picked up automatically
             return loaded.getFirst();
         }
         return null;
     }
 
     public Location getLobbySpawn(PluginConfig config) {
-        if (customLobbySpawn != null && customLobbySpawn.getWorld() != null) {
+        if (customLobbySpawn != null && customLobbySpawn.getWorld() != null
+            && Bukkit.getWorld(customLobbySpawn.getWorld().getUID()) != null) {
             return customLobbySpawn.clone();
         }
+        customLobbySpawn = null;
         var cfg = plugin.getConfig();
         if (cfg.isConfigurationSection("worlds.lobby-spawn")) {
             String worldName = cfg.getString("worlds.lobby-spawn.world", config.worlds().lobbyWorld());
-            World w = Bukkit.getWorld(worldName);
+            World w = worldName != null ? Bukkit.getWorld(worldName) : null;
+            if (w == null && worldName != null) {
+                NamespacedKey key = NamespacedKey.fromString(worldName);
+                if (key != null) {
+                    w = Bukkit.getWorld(key);
+                }
+            }
             if (w != null) {
                 Location saved = new Location(
                     w,
@@ -124,6 +132,7 @@ public final class MatchWorldManager {
                     (float) cfg.getDouble("worlds.lobby-spawn.pitch")
                 );
                 customLobbySpawn = saved;
+                cachedLobbyWorldUid = w.getUID();
                 return saved.clone();
             }
         }
@@ -155,9 +164,10 @@ public final class MatchWorldManager {
             return false;
         }
         java.util.UUID cached = this.cachedLobbyWorldUid;
-        if (cached != null) {
+        if (cached != null && Bukkit.getWorld(cached) != null) {
             return world.getUID().equals(cached);
         }
+        this.cachedLobbyWorldUid = null;
         World lobby = getLobbyWorld(config);
         return lobby != null && world.getUID().equals(lobby.getUID());
     }

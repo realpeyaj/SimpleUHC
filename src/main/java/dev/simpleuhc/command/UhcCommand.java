@@ -629,6 +629,9 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 player.performCommand("holo edit " + holoId + " updateTextInterval 20");
                 player.performCommand("holo edit " + holoId + " background transparent");
                 player.performCommand("holo edit " + holoId + " textshadow true");
+                if (!pm.isPluginEnabled("PlaceholderAPI")) {
+                    player.sendMessage(msg.parse("<yellow>Note: PlaceholderAPI is not installed — hologram placeholders will appear raw until installed.</yellow>"));
+                }
             }
             player.sendMessage(msg.parse("<green>Created UHC NPC</green> <gold>" + id + "</gold> <gray>(set skin: /npc skin " + id + " <skin>).</gray>"));
             return;
@@ -713,6 +716,9 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             }
             player.performCommand("holo edit " + id + " updateTextInterval 100");
             player.performCommand("holo edit " + id + " background transparent");
+            if (!Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+                player.sendMessage(msg.parse("<yellow>Note: PlaceholderAPI is not installed — leaderboard placeholders will appear raw until installed.</yellow>"));
+            }
             player.performCommand("holo edit " + id + " textshadow true");
 
             player.sendMessage(msg.parse("<green>Created Top " + category.displayName() + " hologram</green> <gold>" + id + "</gold><green>.</green>"));

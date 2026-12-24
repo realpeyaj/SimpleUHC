@@ -22,7 +22,6 @@ import dev.simpleuhc.storage.SqliteStatsStore;
 import dev.simpleuhc.storage.StatsStore;
 import dev.simpleuhc.ui.HostMenu;
 import dev.simpleuhc.ui.MatchHudService;
-import dev.simpleuhc.ui.PlaceholderHook;
 import dev.simpleuhc.ui.ScoreboardService;
 import dev.simpleuhc.ui.SoundEffects;
 import dev.simpleuhc.ui.SpectatorMenu;
@@ -60,7 +59,7 @@ public final class SimpleUHC extends JavaPlugin {
     private dev.simpleuhc.ui.TeamMenu teamMenu;
     private DiscordWebhook discordWebhook;
     private SoundEffects soundEffects;
-    private PlaceholderHook placeholderHook;
+    private Runnable placeholderUnregister;
     private SimpleUhcApi publicApi;
     private WebDashboardServer webDashboardServer;
     private GistStatsSync gistStatsSync;
@@ -121,9 +120,15 @@ public final class SimpleUHC extends JavaPlugin {
         registerCommand("staff", staffCommand);
         registerCommand("sc", staffCommand);
 
-        if (pm.isPluginEnabled("PlaceholderAPI")) {
-            this.placeholderHook = new PlaceholderHook(this, matchEngine, teamManager, scenarioManager, statsStore);
-            this.placeholderHook.register();
+        if (pm.isPluginEnabled("PlaceholderAPI")
+            && hasClass("me.clip.placeholderapi.expansion.PlaceholderExpansion")) {
+            try {
+                this.placeholderUnregister = dev.simpleuhc.ui.PlaceholderHook.registerBridge(
+                    this, matchEngine, teamManager, scenarioManager, statsStore
+                );
+            } catch (LinkageError | RuntimeException e) {
+                getLogger().warning("PlaceholderAPI hook skipped: " + e.getMessage());
+            }
         }
 
         this.publicApi = createPublicApi();
@@ -177,8 +182,12 @@ public final class SimpleUHC extends JavaPlugin {
             Bukkit.getServicesManager().unregister(SimpleUhcApi.class, publicApi);
             publicApi = null;
         }
-        if (placeholderHook != null) {
-            placeholderHook.unregister();
+        if (placeholderUnregister != null) {
+            try {
+                placeholderUnregister.run();
+            } catch (LinkageError | RuntimeException ignored) {
+            }
+            placeholderUnregister = null;
         }
         if (scoreboardService != null) {
             scoreboardService.detachAll();
