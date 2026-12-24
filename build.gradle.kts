@@ -16,6 +16,10 @@ repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.extendedclip.com/releases/")
+    maven {
+        name = "faststatsReleases"
+        url = uri("https://repo.faststats.dev/releases")
+    }
 }
 
 dependencies {
@@ -27,6 +31,7 @@ dependencies {
         exclude(group = "org.slf4j")
     }
     implementation("org.mariadb.jdbc:mariadb-java-client:3.5.3")
+    implementation("dev.faststats.metrics:bukkit:0.33.1")
 
     testImplementation("io.papermc.paper:paper-api:26.3.build.278-stable")
     testImplementation("org.xerial:sqlite-jdbc:3.49.1.0")
@@ -53,8 +58,10 @@ tasks {
     shadowJar {
         archiveClassifier.set("")
         relocate("com.zaxxer.hikari", "dev.simpleuhc.libs.hikari")
+        relocate("dev.faststats", "dev.simpleuhc.libs.faststats")
         minimize {
             exclude(dependency("org.mariadb.jdbc:mariadb-java-client:.*"))
+            exclude(dependency("dev.faststats.*:.*"))
         }
     }
 

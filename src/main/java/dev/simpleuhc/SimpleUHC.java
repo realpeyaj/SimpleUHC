@@ -1,5 +1,8 @@
 package dev.simpleuhc;
 
+import dev.faststats.FastStatsContext;
+import dev.faststats.Metrics;
+import dev.faststats.bukkit.FastStatsBukkit;
 import dev.simpleuhc.api.SimpleUhcApi;
 import dev.simpleuhc.command.StaffCommand;
 import dev.simpleuhc.command.TeamCommand;
@@ -63,6 +66,7 @@ public final class SimpleUHC extends JavaPlugin {
     private SimpleUhcApi publicApi;
     private WebDashboardServer webDashboardServer;
     private GistStatsSync gistStatsSync;
+    private FastStatsContext fastStats;
     private io.papermc.paper.threadedregions.scheduler.ScheduledTask leaderboardRefreshTask;
 
     @Override
@@ -146,6 +150,15 @@ public final class SimpleUHC extends JavaPlugin {
         this.leaderboardRefreshTask = Bukkit.getAsyncScheduler().runAtFixedRate(
             this, task -> statsStore.refreshLeaderboards(), 30L, 30L, TimeUnit.SECONDS
         );
+        try {
+            this.fastStats = FastStatsBukkit.builder(this)
+                .token("2b6d1080400642fc95ebb8d7059a2746")
+                .metrics(Metrics.Factory::create)
+                .build();
+            this.fastStats.ready();
+        } catch (Throwable t) {
+            getLogger().warning("FastStats metrics skipped: " + t.getMessage());
+        }
         String runtimeLabel = canvasMode
             ? "Canvas/Folia region-threaded"
             : (hasClass("io.papermc.paper.threadedregions.RegionizedServer") ? "Folia region-threaded" : "Paper");
@@ -163,6 +176,13 @@ public final class SimpleUHC extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (fastStats != null) {
+            try {
+                fastStats.shutdown();
+            } catch (Throwable ignored) {
+            }
+            fastStats = null;
+        }
         if (leaderboardRefreshTask != null) {
             leaderboardRefreshTask.cancel();
             leaderboardRefreshTask = null;
