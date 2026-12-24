@@ -14,13 +14,12 @@ java {
 
 repositories {
     mavenCentral()
-    maven("https://maven.canvasmc.io/releases")
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.extendedclip.com/releases/")
 }
 
 dependencies {
-    compileOnly("io.canvasmc.canvas:canvas-api:26.3.build.1063-stable")
+    compileOnly("io.papermc.paper:paper-api:26.3.build.278-stable")
     compileOnly("me.clip:placeholderapi:2.11.6")
     compileOnly("org.xerial:sqlite-jdbc:3.49.1.0")
 
@@ -29,7 +28,7 @@ dependencies {
     }
     implementation("org.mariadb.jdbc:mariadb-java-client:3.5.3")
 
-    testImplementation("io.canvasmc.canvas:canvas-api:26.3.build.1063-stable")
+    testImplementation("io.papermc.paper:paper-api:26.3.build.278-stable")
     testImplementation("org.xerial:sqlite-jdbc:3.49.1.0")
     testImplementation(platform("org.junit:junit-bom:5.12.2"))
     testImplementation("org.junit.jupiter:junit-jupiter")

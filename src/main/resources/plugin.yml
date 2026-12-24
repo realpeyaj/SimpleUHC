@@ -1,9 +1,9 @@
 name: UHCRoyale
 version: '${version}'
 main: dev.simpleuhc.SimpleUHC
-api-version: '26.3'
+api-version: '26.1'
 folia-supported: true
-description: Minimalist, region-threaded competitive UHC Royale plugin for Paper, Purpur, Haybale, and Canvas 26.3.
+description: Minimalist, region-threaded competitive UHC Royale plugin for Paper, Purpur, Haybale, and Canvas 26.x.
 authors: [realpeyaj]
 softdepend: [PlaceholderAPI, Worlds, TAB, FancyNpcs, FancyHolograms]
 

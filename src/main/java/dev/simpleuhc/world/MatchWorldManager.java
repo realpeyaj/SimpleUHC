@@ -1108,17 +1108,6 @@ public final class MatchWorldManager {
         return future;
     }
 
-    private static final boolean HAS_CANVAS_UNLOAD = detectCanvasUnload();
-
-    private static boolean detectCanvasUnload() {
-        try {
-            Class.forName("io.canvasmc.canvas.WorldUnloadResult");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
-    }
-
     private void attemptUnload(World world, String name, Path folder, int attempt, CompletableFuture<Boolean> future) {
         if (!plugin.isEnabled()) {
             future.complete(false);
@@ -1129,7 +1118,7 @@ public final class MatchWorldManager {
                 deleteAsync(folder, future);
                 return;
             }
-            if (HAS_CANVAS_UNLOAD) {
+            if (CanvasWorldUnloader.isSupported()) {
                 CanvasWorldUnloader.unloadAsync(world, (ok, reason) -> {
                     if (ok) {
                         deleteAsync(folder, future);

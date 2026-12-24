@@ -5,7 +5,7 @@
   &nbsp;
   <a href="https://discord.gg/aXMhvyhZAE"><img src="https://tr7zw.github.io/uikit/social_buttons_icon/Discord-Button-64.png" alt="Discord" width="44" /></a>
   <br /><br />
-  <p><strong>UHC ROYALE</strong> is a competitive UHC plugin built for Paper, Purpur, Haybale, and Canvas 26.3.</p>
+  <p><strong>UHC ROYALE</strong> is a competitive UHC plugin built for Paper, Purpur, Haybale, and Canvas 26.x.</p>
 </div>
 
 <table>
@@ -32,7 +32,7 @@
   <tr>
     <td width="50%" valign="top">
       <strong>Custom Deathmatch Arena</strong><br />
-      Tree-safe spawns, protected terrain, build caps, and crash-safe block restoration across <code>MC 26.3</code>.
+      Tree-safe spawns, protected terrain, build caps, and crash-safe block restoration across <code>MC 26.x</code>.
     </td>
     <td width="50%" valign="top">
       <strong>Staff Tools &amp; Web Stats</strong><br />
@@ -46,7 +46,7 @@
 
 <br />
 
-**Requirements:** Paper, Purpur, Haybale, or Canvas `26.3`, Java `25+` (optional: PlaceholderAPI, TAB, Worlds, FancyNpcs, FancyHolograms).
+**Requirements:** Paper, Purpur, Haybale, or Canvas `26.x`, Java `25+` (optional: PlaceholderAPI, TAB, Worlds, FancyNpcs, FancyHolograms).
 
 1. Drop `UHCRoyale-1.0.jar` into your server's `plugins/` folder and restart.
 2. Stand at your lobby spawn and run `/uhc setlobby` (and `/uhc setdeathmatch` at your arena center if using a custom arena).

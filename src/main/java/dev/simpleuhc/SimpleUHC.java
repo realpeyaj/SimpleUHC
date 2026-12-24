@@ -107,10 +107,7 @@ public final class SimpleUHC extends JavaPlugin {
             goldenHeadRecipe, staffManager, statsStore, scoreboardService, matchHudService, spectatorMenu, hostMenu, teamMenu
         );
         pm.registerEvents(matchListener, this);
-        boolean canvasMode = hasClass("io.canvasmc.canvas.event.PlayerRespawnAsyncEvent");
-        if (canvasMode) {
-            pm.registerEvents(new dev.simpleuhc.listener.CanvasRespawnBridge(matchListener), this);
-        }
+        boolean canvasMode = dev.simpleuhc.listener.CanvasRespawnBridge.registerIfPresent(this, matchListener);
         pm.registerEvents(new ScenarioListener(this, matchEngine, scenarioManager), this);
         pm.registerEvents(new StaffListener(this, matchEngine, staffManager), this);
 
