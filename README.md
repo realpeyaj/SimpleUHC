@@ -1,15 +1,83 @@
-# SimpleUHC
+<div align="center">
+  <img src="https://uhc.peyaj.lol/logo.png" alt="UHC ROYALE" width="72" />
+  <br /><br />
+  <a href="https://github.com/realpeyaj/UHCRoyale"><img src="https://tr7zw.github.io/uikit/social_buttons_icon/Github-Button-64.png" alt="GitHub" width="44" /></a>
+  &nbsp;
+  <a href="https://discord.gg/aXMhvyhZAE"><img src="https://tr7zw.github.io/uikit/social_buttons_icon/Discord-Button-64.png" alt="Discord" width="44" /></a>
+  <br /><br />
+  <p><strong>UHC ROYALE</strong> is a region-threaded competitive UHC plugin for Haybale and Canvas 26.3.</p>
+</div>
 
-![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-dc2626?style=flat-square)
-![Platform](https://img.shields.io/badge/Platform-Canvas%20%7C%20Folia-2563eb?style=flat-square)
-![Java 25](https://img.shields.io/badge/Java-25-ea580c?style=flat-square)
-![License](https://img.shields.io/badge/License-AGPL--3.0-16a34a?style=flat-square)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Modes &amp; Banner Teams</strong><br />
+      Run Solo to To8 matches with colored banner slots, Open/Private locks, and leader party sync via <code>/team</code>.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Pre-Warmed Standby Worlds</strong><br />
+      Generate validated Always-Day match worlds with safe land scatter and async unload via <code>/uhc debug prewarm</code>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Live Host Controls</strong><br />
+      Configure mode, border radius, max health, natural regen, hunger drain, and scenarios using <code>/uhc host</code>.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Scenarios &amp; Supply Crates</strong><br />
+      Includes CutClean, HasteyBoys, OreBoost, AutoLapis, Golden Heads, and Beacon Crates in <code>config.yml</code>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Custom Deathmatch Arena</strong><br />
+      Tree-safe spawns, protected terrain, build caps, and crash-safe block restoration across <code>MC 26.3</code>.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Staff Tools &amp; Web Stats</strong><br />
+      Vanish, player freeze, clickable ore alerts, staff chat, Discord webhooks, and Gist sync under <code>uhcroyale.staff</code>.
+    </td>
+  </tr>
+</table>
 
-Region-threaded UHC plugin for Haybale / Canvas 26.3.
+<details>
+<summary><strong>Quick Setup (Haybale / Canvas)</strong></summary>
 
-**Docs:** https://uhc.peyaj.lol/docs  
-**Stats:** https://stats.peyaj.lol
+<br />
 
-```bash
-./gradlew test shadowJar
-```
+**Requirements:** Haybale / Canvas `26.3`, Java `25+` (optional: PlaceholderAPI, TAB, Worlds, FancyNpcs, FancyHolograms).
+
+1. Drop `UHCRoyale-1.0.jar` into your server's `plugins/` folder and restart.
+2. Stand at your lobby spawn and run `/uhc setlobby` (and `/uhc setdeathmatch` at your arena center if using a custom arena).
+3. Edit `plugins/UHCRoyale/config.yml` if needed, run `/uhc reload`, and open `/uhc host` to verify settings.
+
+*Full configuration, TAB integration, PlaceholderAPI, and Java API docs are hosted at [uhc.peyaj.lol/docs](https://uhc.peyaj.lol/docs).*
+
+</details>
+
+<details>
+<summary><strong>Commands</strong></summary>
+
+<br />
+
+| Command | Description | Permission |
+| :--- | :--- | :--- |
+| `/uhc join \| leave \| spectate \| stats` | Queue, forfeit, spectate, or view stats | — |
+| `/team [gui \| lock \| coords \| chat]` | Banner team GUI, privacy lock, coords ping, team chat | — |
+| `/uhc host \| start \| pause \| stop \| skip` | Open Host GUI or control match lifecycle | `uhcroyale.host` |
+| `/uhc mode \| size \| scenarios` | Change team size, border radius, or scenarios | `uhcroyale.host` |
+| `/uhc setlobby \| setdeathmatch \| crate \| resetstats` | Configure spawns, crate loot, or wipe stats | `uhcroyale.admin` |
+| `/staff [vanish \| alerts \| tp \| inv \| freeze \| chat]` | Staff mode, vanish, freeze, inspect, ore alerts | `uhcroyale.staff` |
+| `/sc [message]` | Toggle or send messages in staff chat | `uhcroyale.staff` |
+| `/uhc reload` | Reload plugin configuration and messages | `uhcroyale.admin` |
+
+</details>
+
+<br />
+
+<p align="center">
+  <a href="https://uhc.peyaj.lol/docs"><img src="https://img.shields.io/badge/Docs-Documentation-dc2626?style=for-the-badge&logo=gitbook&logoColor=white&labelColor=141816" alt="Docs" /></a>
+  &nbsp;
+  <a href="https://stats.peyaj.lol"><img src="https://img.shields.io/badge/Stats-Live%20Leaderboard-dc2626?style=for-the-badge&logo=chartdotjs&logoColor=white&labelColor=141816" alt="Live Stats" /></a>
+</p>

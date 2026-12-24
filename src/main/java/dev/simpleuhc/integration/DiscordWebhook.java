@@ -166,7 +166,7 @@ public final class DiscordWebhook {
         HttpRequest request = HttpRequest.newBuilder(uri)
             .timeout(Duration.ofSeconds(8))
             .header("Content-Type", "application/json")
-            .header("User-Agent", "SimpleUHC/1.0")
+            .header("User-Agent", "UHCRoyale/1.0")
             .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
             .build();
 

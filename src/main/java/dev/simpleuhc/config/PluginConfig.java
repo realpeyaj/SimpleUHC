@@ -385,7 +385,7 @@ public record PluginConfig(
             }
         }
         if (allowedCommands.isEmpty()) {
-            allowedCommands.addAll(List.of("uhc", "simpleuhc", "team", "party", "tc"));
+            allowedCommands.addAll(List.of("uhc", "uhcroyale", "team", "party", "tc", "sc"));
         }
 
         var match = new Match(
@@ -574,10 +574,10 @@ public record PluginConfig(
 
         var storage = new Storage(
             cfg.getString("storage.type", "sqlite").trim().toLowerCase(Locale.ROOT),
-            cfg.getString("storage.file", "simpleuhc.db"),
+            cfg.getString("storage.file", "uhcroyale.db"),
             cfg.getString("storage.mysql.host", "127.0.0.1"),
             cfg.getInt("storage.mysql.port", 3306),
-            cfg.getString("storage.mysql.database", "simpleuhc"),
+            cfg.getString("storage.mysql.database", "uhcroyale"),
             cfg.getString("storage.mysql.username", "root"),
             cfg.getString("storage.mysql.password", ""),
             cfg.getBoolean("storage.mysql.use-ssl", false)

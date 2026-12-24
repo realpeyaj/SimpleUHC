@@ -48,10 +48,11 @@ match:
   # Commands non-OP players may run while inside a match (base command names, without '/').
   allowed-commands:
     - uhc
-    - simpleuhc
+    - uhcroyale
     - team
     - party
     - tc
+    - sc
     - msg
     - tell
     - r
@@ -264,11 +265,11 @@ discord:
 storage:
   # sqlite (default, zero-setup) or mysql (MySQL / MariaDB for multi-server networks)
   type: sqlite
-  file: simpleuhc.db
+  file: uhcroyale.db
   mysql:
     host: 127.0.0.1
     port: 3306
-    database: simpleuhc
+    database: uhcroyale
     username: root
     password: ""
     use-ssl: false

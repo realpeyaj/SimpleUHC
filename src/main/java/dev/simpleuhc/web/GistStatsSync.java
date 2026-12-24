@@ -104,7 +104,7 @@ public final class GistStatsSync {
                 .header("Accept", "application/vnd.github+json")
                 .header("Authorization", "Bearer " + web.githubToken().trim())
                 .header("Content-Type", "application/json")
-                .header("User-Agent", "SimpleUHC")
+                .header("User-Agent", "UHCRoyale")
                 .method("PATCH", HttpRequest.BodyPublishers.ofString(requestBody))
                 .build();
 

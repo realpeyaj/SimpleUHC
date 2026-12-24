@@ -26,7 +26,7 @@ public final class MysqlStatsStore extends JdbcStatsStore {
     private final PluginConfig.Storage storageCfg;
 
     public MysqlStatsStore(PluginConfig.Storage storageCfg, int startingElo, Logger logger) {
-        super(startingElo, logger, "SimpleUHC-MySQL");
+        super(startingElo, logger, "UHCRoyale-MySQL");
         this.storageCfg = storageCfg;
     }
 
@@ -39,7 +39,7 @@ public final class MysqlStatsStore extends JdbcStatsStore {
             + "/" + storageCfg.database() + "?" + sslParam);
         config.setUsername(storageCfg.username());
         config.setPassword(storageCfg.password());
-        config.setPoolName("SimpleUHC-MySQL");
+        config.setPoolName("UHCRoyale-MySQL");
         config.setMaximumPoolSize(4);
         config.setMinimumIdle(1);
         config.setConnectionTimeout(5_000L);

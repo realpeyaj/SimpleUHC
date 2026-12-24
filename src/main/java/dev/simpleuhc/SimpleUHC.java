@@ -112,7 +112,9 @@ public final class SimpleUHC extends JavaPlugin {
 
         registerCommand("uhc", new UhcCommand(this, matchEngine, scenarioManager, statsStore));
         registerCommand("team", new TeamCommand(this, teamManager, teamMenu));
-        registerCommand("staff", new StaffCommand(this, staffManager));
+        StaffCommand staffCommand = new StaffCommand(this, staffManager);
+        registerCommand("staff", staffCommand);
+        registerCommand("sc", staffCommand);
 
         if (pm.isPluginEnabled("PlaceholderAPI")) {
             this.placeholderHook = new PlaceholderHook(this, matchEngine, teamManager, scenarioManager, statsStore);
@@ -137,7 +139,7 @@ public final class SimpleUHC extends JavaPlugin {
         this.leaderboardRefreshTask = Bukkit.getAsyncScheduler().runAtFixedRate(
             this, task -> statsStore.refreshLeaderboards(), 30L, 30L, TimeUnit.SECONDS
         );
-        getLogger().info("SimpleUHC enabled (Canvas/Folia region-threaded mode).");
+        getLogger().info("UHCRoyale enabled (Canvas/Folia region-threaded mode).");
     }
 
     @Override

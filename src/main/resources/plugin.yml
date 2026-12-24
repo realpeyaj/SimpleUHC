@@ -1,39 +1,44 @@
-name: SimpleUHC
+name: UHCRoyale
 version: '${version}'
 main: dev.simpleuhc.SimpleUHC
 api-version: '26.3'
 folia-supported: true
-description: Minimalist, region-threaded competitive UHC plugin for Haybale and Canvas 26.3.
+description: Minimalist, region-threaded competitive UHC Royale plugin for Haybale and Canvas 26.3.
 authors: [realpeyaj]
 softdepend: [PlaceholderAPI, Worlds, TAB, FancyNpcs, FancyHolograms]
 
 commands:
   uhc:
-    description: Manage UHC queue, matches, scenarios, and admin controls.
+    description: Manage UHC Royale queue, matches, scenarios, and host controls.
     usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|history>
-    aliases: [simpleuhc]
+    aliases: [uhcroyale]
   team:
-    description: Manage UHC teams and team chat.
-    usage: /team <create|invite|accept|leave|kick|chat|info>
+    description: Manage UHC teams, banner slots, coords, and team chat.
+    usage: /team <gui|lock|coords|create|invite|accept|leave|chat|info>
     aliases: [party, tc]
   staff:
     description: Toggle staff mode and moderation utilities.
-    usage: /staff [vanish|alerts|tp <player>|inv <player>]
-    permission: simpleuhc.staff
+    usage: /staff [vanish|alerts|tp <player>|inv <player>|freeze <player>|chat [msg]]
+    permission: uhcroyale.staff
+  sc:
+    description: Toggle or send a message in staff chat.
+    usage: /sc [message]
+    aliases: [staffchat]
+    permission: uhcroyale.staff
 
 permissions:
-  simpleuhc.admin:
-    description: Full administrative control over SimpleUHC.
+  uhcroyale.admin:
+    description: Full administrative control over UHCRoyale.
     default: op
     children:
-      simpleuhc.host: true
-      simpleuhc.staff: true
-  simpleuhc.host:
-    description: Start, stop, and configure UHC matches.
+      uhcroyale.host: true
+      uhcroyale.staff: true
+  uhcroyale.host:
+    description: Start, stop, pause, and configure UHC matches.
     default: op
-  simpleuhc.staff:
-    description: Access staff mode, vanish, ore alerts, and inventory inspection.
+  uhcroyale.staff:
+    description: Access staff mode, vanish, staff chat, freeze, ore alerts, and inspection.
     default: op
-  simpleuhc.queue.priority:
+  uhcroyale.queue.priority:
     description: Priority queue access when the UHC queue is full.
     default: false

@@ -42,8 +42,8 @@ import java.util.logging.Level;
  */
 public final class ScoreboardService {
 
-    private static final String OBJECTIVE_NAME = "simpleuhc_sb";
-    private static final String HEALTH_OBJECTIVE_NAME = "simpleuhc_hp";
+    private static final String OBJECTIVE_NAME = "uhcroyale_sb";
+    private static final String HEALTH_OBJECTIVE_NAME = "uhcroyale_hp";
     private static final int MAX_LINES = 15;
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("MM/dd/yy");
     private static final DateTimeFormatter CLOCK_FMT = DateTimeFormatter.ofPattern("HH:mm");

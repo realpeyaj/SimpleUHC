@@ -2,6 +2,7 @@ package dev.simpleuhc.listener;
 
 import com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent;
 import dev.simpleuhc.SimpleUHC;
+import dev.simpleuhc.command.StaffCommand;
 import dev.simpleuhc.config.PluginConfig;
 import dev.simpleuhc.match.GoldenHeadRecipe;
 import dev.simpleuhc.match.MatchEngine;
@@ -170,7 +171,7 @@ public final class MatchListener implements Listener {
         scoreboardService.detach(id);
         matchHudService.detach(id);
         matchHudService.bumpVisibilityEpoch();
-        staffManager.handleQuit(id);
+        staffManager.handleQuit(player);
         teamManager.handleQuit(id);
         matchEngine.handleDisconnect(player);
         if (!matchEngine.isDisconnectedParticipant(id)) {
@@ -310,7 +311,7 @@ public final class MatchListener implements Listener {
         if (!inMatch) {
             return;
         }
-        if (player.isOp() || player.hasPermission("simpleuhc.admin")) {
+        if (player.isOp() || player.hasPermission("uhcroyale.admin")) {
             return;
         }
 
@@ -340,7 +341,7 @@ public final class MatchListener implements Listener {
                 return;
             }
             boolean movedToLobby = worldManager.isLobbyWorld(player.getWorld(), cfg);
-            boolean adminManualTp = player.isOp() || player.hasPermission("simpleuhc.admin");
+            boolean adminManualTp = player.isOp() || player.hasPermission("uhcroyale.admin");
             if (movedToLobby || adminManualTp) {
                 matchEngine.handlePlayerLeftMatchWorld(id);
                 if (movedToLobby && cfg.lobby().resetPlayerOnJoin()) {
@@ -673,7 +674,7 @@ public final class MatchListener implements Listener {
             return;
         }
         Player spectator = event.getPlayer();
-        if (spectator.hasPermission("simpleuhc.staff") || !matchEngine.isSpectator(spectator.getUniqueId())) {
+        if (spectator.hasPermission("uhcroyale.staff") || !matchEngine.isSpectator(spectator.getUniqueId())) {
             return;
         }
         if (event.getNewSpectatorTarget() instanceof Player target
@@ -695,6 +696,10 @@ public final class MatchListener implements Listener {
             return;
         }
         var holder = event.getInventory().getHolder();
+        if (holder instanceof StaffCommand.SnapshotHolder) {
+            event.setCancelled(true);
+            return;
+        }
         if (holder instanceof SpectatorMenu.Holder) {
             event.setCancelled(true);
             if (event.getWhoClicked() instanceof Player spectator && event.getRawSlot() < event.getInventory().getSize()) {
@@ -724,7 +729,7 @@ public final class MatchListener implements Listener {
             return;
         }
         var holder = event.getInventory().getHolder();
-        if (holder instanceof SpectatorMenu.Holder || holder instanceof HostMenu.Holder || holder instanceof TeamMenu.Holder) {
+        if (holder instanceof StaffCommand.SnapshotHolder || holder instanceof SpectatorMenu.Holder || holder instanceof HostMenu.Holder || holder instanceof TeamMenu.Holder) {
             event.setCancelled(true);
         }
     }
@@ -736,7 +741,8 @@ public final class MatchListener implements Listener {
             return;
         }
         Player player = event.getPlayer();
-        if (player.getGameMode() == GameMode.SPECTATOR && matchEngine.isSpectator(player.getUniqueId())) {
+        if (player.getGameMode() == GameMode.SPECTATOR
+            && (matchEngine.isSpectator(player.getUniqueId()) || staffManager.isInStaffMode(player.getUniqueId()))) {
             event.setCancelled(true);
             spectatorMenu.open(player);
         }
@@ -856,7 +862,7 @@ public final class MatchListener implements Listener {
             return;
         }
         if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
-            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin")) {
                 return;
             }
             if (!deathmatchArena.isPlayerPlaced(block)) {
@@ -919,7 +925,7 @@ public final class MatchListener implements Listener {
             return;
         }
         if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
-            if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
+            if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin"))) {
                 deathmatchArena.recordOriginal(block, event.getBlockReplacedState().getBlockData(), true);
             }
             return;
@@ -947,7 +953,7 @@ public final class MatchListener implements Listener {
             return;
         }
         if (deathmatchArena.isArenaWorld(target.getWorld(), cfg)) {
-            if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
+            if (!(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin"))) {
                 deathmatchArena.recordBucketEmpty(target, event.getBlockClicked());
             }
             return;
@@ -968,7 +974,7 @@ public final class MatchListener implements Listener {
             return;
         }
         if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
-            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin")) {
                 return;
             }
             if (!deathmatchArena.isPlayerPlaced(block)) {
@@ -1103,7 +1109,7 @@ public final class MatchListener implements Listener {
             return;
         }
         if (deathmatchArena.isArenaWorld(block.getWorld(), cfg)) {
-            if (player == null || !(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"))) {
+            if (player == null || !(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin"))) {
                 deathmatchArena.recordOriginal(block, block.getBlockData(), true);
             }
             return;
@@ -1168,7 +1174,7 @@ public final class MatchListener implements Listener {
         if (limitAbove <= 0 || !matchEngine.isMatchWorld(block.getWorld())) {
             return false;
         }
-        if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+        if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin")) {
             return false;
         }
         Location center = matchEngine.activeBorderCenter();
@@ -1258,6 +1264,12 @@ public final class MatchListener implements Listener {
     public void onChat(AsyncChatEvent event) {
         Player sender = event.getPlayer();
         UUID senderId = sender.getUniqueId();
+        if (staffManager.isStaffChatEnabled(senderId) && sender.hasPermission("uhcroyale.staff")) {
+            event.setCancelled(true);
+            String plain = PlainTextComponentSerializer.plainText().serialize(event.message());
+            staffManager.sendStaffChat(sender, plain);
+            return;
+        }
         if (teamManager.isTeamChatEnabled(senderId)) {
             Optional<TeamManager.UhcTeam> teamOpt = teamManager.teamOf(senderId);
             if (teamOpt.isPresent()) {
@@ -1280,7 +1292,7 @@ public final class MatchListener implements Listener {
         PluginConfig.Lobby lobbyCfg = plugin.pluginConfig().lobby();
         if (lobbyCfg.isolateSpectatorChat()
             && matchEngine.isSpectator(senderId)
-            && !sender.hasPermission("simpleuhc.staff")) {
+            && !sender.hasPermission("uhcroyale.staff")) {
             event.setCancelled(true);
             String plain = PlainTextComponentSerializer.plainText().serialize(event.message());
             var formatted = plugin.messages().parse(plugin.messages().raw("match.spectator-chat-format"), Map.of(
@@ -1288,7 +1300,7 @@ public final class MatchListener implements Listener {
                 "message", plain
             ));
             for (Player recipient : Bukkit.getOnlinePlayers()) {
-                if (matchEngine.isSpectator(recipient.getUniqueId()) || recipient.hasPermission("simpleuhc.staff")) {
+                if (matchEngine.isSpectator(recipient.getUniqueId()) || recipient.hasPermission("uhcroyale.staff")) {
                     recipient.sendMessage(formatted);
                 }
             }
@@ -1337,7 +1349,7 @@ public final class MatchListener implements Listener {
         if (!cfg.lobby().protectWorld() || !worldManager.isLobbyWorld(world, cfg)) {
             return false;
         }
-        return !(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin"));
+        return !(player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin"));
     }
 
     private static Player resolveAttacker(EntityDamageByEntityEvent event) {

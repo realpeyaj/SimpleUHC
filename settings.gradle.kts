@@ -1,1 +1,1 @@
-rootProject.name = "SimpleUHC"
+rootProject.name = "UHCRoyale"

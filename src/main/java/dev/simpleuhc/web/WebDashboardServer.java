@@ -79,7 +79,7 @@ public final class WebDashboardServer {
             http.createContext("/api/player", this::handlePlayer);
 
             ExecutorService pool = Executors.newFixedThreadPool(2, r -> {
-                Thread t = new Thread(r, "SimpleUHC-Web");
+                Thread t = new Thread(r, "UHCRoyale-Web");
                 t.setDaemon(true);
                 return t;
             });
@@ -375,6 +375,6 @@ public final class WebDashboardServer {
             }
         } catch (IOException ignored) {
         }
-        return "<html><body><h1>SimpleUHC Stats</h1></body></html>".getBytes(StandardCharsets.UTF_8);
+        return "<html><body><h1>UHC ROYALE Stats</h1></body></html>".getBytes(StandardCharsets.UTF_8);
     }
 }

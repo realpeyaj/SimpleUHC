@@ -23,7 +23,7 @@ public final class SqliteStatsStore extends JdbcStatsStore {
     private final Path databasePath;
 
     public SqliteStatsStore(Path databasePath, int startingElo, Logger logger) {
-        super(startingElo, logger, "SimpleUHC-SQLite");
+        super(startingElo, logger, "UHCRoyale-SQLite");
         this.databasePath = databasePath;
     }
 
@@ -31,7 +31,7 @@ public final class SqliteStatsStore extends JdbcStatsStore {
     protected HikariConfig buildHikariConfig() {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl("jdbc:sqlite:" + databasePath.toAbsolutePath());
-        config.setPoolName("SimpleUHC-SQLite");
+        config.setPoolName("UHCRoyale-SQLite");
         config.setMaximumPoolSize(1);
         config.setConnectionInitSql("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;");
         return config;

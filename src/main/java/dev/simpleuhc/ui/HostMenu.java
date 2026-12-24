@@ -75,7 +75,7 @@ public final class HostMenu {
     }
 
     public void handleClick(Player host, Inventory inv, int rawSlot) {
-        if (!host.hasPermission("simpleuhc.host")) {
+        if (!host.hasPermission("uhcroyale.host")) {
             host.closeInventory();
             plugin.messages().send(host, "general.no-permission");
             return;

@@ -1,10 +1,19 @@
 package dev.simpleuhc.staff;
 
 import dev.simpleuhc.SimpleUHC;
+import dev.simpleuhc.ui.SoundEffects;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
+import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -16,7 +25,10 @@ public final class StaffManager {
     private final Set<UUID> staffMode = ConcurrentHashMap.newKeySet();
     private final Set<UUID> vanished = ConcurrentHashMap.newKeySet();
     private final Set<UUID> oreAlertsDisabled = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> staffChatToggled = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> frozenPlayers = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Long> lastOreAlertMillis = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, Integer>> matchOreCounts = new ConcurrentHashMap<>();
 
     public StaffManager(SimpleUHC plugin) {
         this.plugin = plugin;
@@ -34,6 +46,14 @@ public final class StaffManager {
         return vanished.size();
     }
 
+    public boolean isStaffChatEnabled(UUID uuid) {
+        return staffChatToggled.contains(uuid);
+    }
+
+    public boolean isFrozen(UUID uuid) {
+        return frozenPlayers.contains(uuid);
+    }
+
     public boolean toggleStaffMode(Player player) {
         UUID id = player.getUniqueId();
         if (staffMode.remove(id)) {
@@ -42,13 +62,33 @@ public final class StaffManager {
             plugin.messages().send(player, "staff.mode-disabled");
             return false;
         }
+        if (plugin.matchEngine().isAlive(id)) {
+            player.sendMessage(plugin.messages().parse(
+                "<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> <red>Leave or forfeit the match before entering staff mode.</red>"
+            ));
+            return false;
+        }
         staffMode.add(id);
         plugin.matchEngine().removeFromQueueQuietly(id);
         setVanished(player, true);
         player.getScheduler().run(plugin, task -> {
             player.setGameMode(GameMode.SPECTATOR);
             player.getInventory().clear();
+            plugin.matchEngine().applySpectatorNightVision(player);
         }, null);
+
+        // If a match is live, warp staff straight into the active arena/world
+        if (plugin.matchEngine().phase().isActiveMatch()) {
+            Location center = plugin.matchEngine().activeBorderCenter();
+            if (center != null && center.getWorld() != null
+                && !player.getWorld().getUID().equals(center.getWorld().getUID())) {
+                Location target = center.clone().add(0.0, 14.0, 0.0);
+                if (!plugin.matchEngine().isCustomDeathmatchActive()) {
+                    target.setY(100.0);
+                }
+                plugin.matchEngine().safeTeleport(player, target, false);
+            }
+        }
         plugin.messages().send(player, "staff.mode-enabled");
         return true;
     }
@@ -71,7 +111,7 @@ public final class StaffManager {
             return;
         }
         for (Player viewer : Bukkit.getOnlinePlayers()) {
-            if (viewer.getUniqueId().equals(id) || viewer.hasPermission("simpleuhc.staff")) {
+            if (viewer.getUniqueId().equals(id) || viewer.hasPermission("uhcroyale.staff")) {
                 continue;
             }
             viewer.getScheduler().run(plugin, task -> {
@@ -90,7 +130,7 @@ public final class StaffManager {
     }
 
     public void applyVanishToViewer(Player viewer) {
-        if (vanished.isEmpty() || viewer.hasPermission("simpleuhc.staff") || !plugin.isEnabled()) {
+        if (vanished.isEmpty() || viewer.hasPermission("uhcroyale.staff") || !plugin.isEnabled()) {
             return;
         }
         viewer.getScheduler().run(plugin, task -> {
@@ -116,11 +156,73 @@ public final class StaffManager {
         return enabled;
     }
 
-    public void notifyOreMined(Player miner, org.bukkit.Material oreMaterial, int y) {
+    public boolean toggleStaffChat(Player player) {
+        UUID id = player.getUniqueId();
+        boolean enabled;
+        if (staffChatToggled.remove(id)) {
+            enabled = false;
+        } else {
+            staffChatToggled.add(id);
+            enabled = true;
+        }
+        plugin.messages().send(player, "staff.chat-toggled", Map.of("state", enabled ? "ON" : "OFF"));
+        return enabled;
+    }
+
+    public void sendStaffChat(Player sender, String message) {
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        Component formatted = plugin.messages().parse(
+            "<dark_gray>[</dark_gray><red>Staff</red><dark_gray>]</dark_gray> <white>"
+                + sender.getName() + "</white><dark_gray>:</dark_gray> <aqua>" + escapeMiniMessage(message) + "</aqua>"
+        );
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            if (online.hasPermission("uhcroyale.staff")) {
+                online.sendMessage(formatted);
+            }
+        }
+        Bukkit.getConsoleSender().sendMessage(formatted);
+    }
+
+    public boolean toggleFreeze(Player staff, Player target) {
+        UUID targetId = target.getUniqueId();
+        if (frozenPlayers.remove(targetId)) {
+            target.getScheduler().run(plugin, t -> {
+                target.clearTitle();
+                target.sendMessage(plugin.messages().parse(
+                    "<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> <green>You have been unfrozen.</green>"
+                ));
+            }, null);
+            broadcastStaff("<green>" + staff.getName() + "</green> <gray>unfroze</gray> <white>" + target.getName() + "</white><gray>.</gray>");
+            return false;
+        }
+        frozenPlayers.add(targetId);
+        target.getScheduler().run(plugin, t -> {
+            target.showTitle(Title.title(
+                plugin.messages().parse("<red><bold>FROZEN</bold></red>"),
+                plugin.messages().parse("<gray>Do not log out — check chat</gray>"),
+                Title.Times.times(Duration.ofMillis(150), Duration.ofSeconds(10), Duration.ofMillis(400))
+            ));
+            target.sendMessage(plugin.messages().parse(
+                "<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> <red><bold>You have been frozen by staff.</bold></red> <gray>Do not log out.</gray>"
+            ));
+            plugin.sounds().play(target, SoundEffects.Cue.ELIMINATION);
+        }, null);
+        broadcastStaff("<red>" + staff.getName() + "</red> <gray>froze</gray> <white>" + target.getName() + "</white><gray>.</gray>");
+        return true;
+    }
+
+    public void notifyOreMined(Player miner, Material oreMaterial, int y) {
         var staffCfg = plugin.pluginConfig().staff();
         if (!staffCfg.oreAlertsEnabled()) {
             return;
         }
+        String oreGroup = normalizeOreGroup(oreMaterial);
+        int total = matchOreCounts
+            .computeIfAbsent(miner.getUniqueId(), k -> new ConcurrentHashMap<>())
+            .merge(oreGroup, 1, Integer::sum);
+
         long now = System.currentTimeMillis();
         long cooldownMs = staffCfg.oreAlertCooldownSeconds() * 1000L;
         Long previous = lastOreAlertMillis.get(miner.getUniqueId());
@@ -129,22 +231,59 @@ public final class StaffManager {
         }
         lastOreAlertMillis.put(miner.getUniqueId(), now);
 
-        String oreName = oreMaterial.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
-        var message = plugin.messages().prefixed("staff.ore-alert", Map.of(
-            "player", miner.getName(),
-            "ore", oreName,
-            "y", String.valueOf(y)
-        ));
+        Component base = plugin.messages().parse(
+            "<dark_gray>[</dark_gray><aqua>Ore</aqua><dark_gray>]</dark_gray> <white>" + miner.getName()
+                + "</white> <gray>mined</gray> <gold>" + oreGroup + "</gold> <dark_gray>(</dark_gray><gray>Y:" + y
+                + " · " + total + " total</gray><dark_gray>)</dark_gray> <aqua>[TP]</aqua>"
+        ).clickEvent(ClickEvent.runCommand("/staff tp " + miner.getName()))
+            .hoverEvent(HoverEvent.showText(plugin.messages().parse("<gray>Click to teleport to</gray> <white>" + miner.getName() + "</white>")));
+
         for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.hasPermission("simpleuhc.staff") && !oreAlertsDisabled.contains(online.getUniqueId())) {
-                online.sendMessage(message);
+            if (online.hasPermission("uhcroyale.staff") && !oreAlertsDisabled.contains(online.getUniqueId())) {
+                online.sendMessage(base);
             }
         }
     }
 
-    public void handleQuit(UUID uuid) {
+    public void resetMatchCounters() {
+        matchOreCounts.clear();
+        lastOreAlertMillis.clear();
+        frozenPlayers.clear();
+    }
+
+    public void handleQuit(Player player) {
+        UUID uuid = player.getUniqueId();
         staffMode.remove(uuid);
         vanished.remove(uuid);
+        staffChatToggled.remove(uuid);
         lastOreAlertMillis.remove(uuid);
+        if (frozenPlayers.remove(uuid)) {
+            broadcastStaff("<red><bold>ALERT:</bold></red> <white>" + player.getName() + "</white> <red>logged out while FROZEN!</red>");
+        }
+    }
+
+    private void broadcastStaff(String miniMessage) {
+        Component comp = plugin.messages().parse("<dark_gray>[</dark_gray><red>Staff</red><dark_gray>]</dark_gray> " + miniMessage);
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            if (online.hasPermission("uhcroyale.staff")) {
+                online.sendMessage(comp);
+            }
+        }
+        Bukkit.getConsoleSender().sendMessage(comp);
+    }
+
+    private static String normalizeOreGroup(Material mat) {
+        return switch (mat) {
+            case DIAMOND_ORE, DEEPSLATE_DIAMOND_ORE -> "diamond ore";
+            case GOLD_ORE, DEEPSLATE_GOLD_ORE -> "gold ore";
+            case IRON_ORE, DEEPSLATE_IRON_ORE -> "iron ore";
+            case EMERALD_ORE, DEEPSLATE_EMERALD_ORE -> "emerald ore";
+            case ANCIENT_DEBRIS -> "ancient debris";
+            default -> mat.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        };
+    }
+
+    private static String escapeMiniMessage(String raw) {
+        return raw.replace("\\", "\\\\").replace("<", "\\<");
     }
 }

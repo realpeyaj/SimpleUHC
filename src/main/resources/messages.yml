@@ -87,10 +87,11 @@ scenarios:
   list-header: "<dark_red><bold>Scenarios</bold></dark_red> <dark_gray>│</dark_gray> <gray>Active:</gray> <white>{active}</white>"
 
 staff:
-  mode-enabled: "<aqua>Staff mode enabled.</aqua>"
+  mode-enabled: "<aqua>Staff mode enabled.</aqua> <dark_gray>(</dark_gray><white>F</white> <gray>or</gray> <white>/uhc tp</white> <gray>to pick players</gray><dark_gray>)</dark_gray>"
   mode-disabled: "<gray>Staff mode disabled.</gray>"
   vanish-toggled: "<aqua>Vanish:</aqua> <white>{state}</white>"
   alerts-toggled: "<aqua>Ore alerts:</aqua> <white>{state}</white>"
+  chat-toggled: "<red>Staff chat:</red> <white>{state}</white>"
   ore-alert: "<dark_gray>[</dark_gray><aqua>Ore</aqua><dark_gray>]</dark_gray> <white>{player}</white> <gray>mined</gray> <gold>{ore}</gold> <dark_gray>(</dark_gray><gray>Y:{y}</gray><dark_gray>)</dark_gray>"
 
 stats:

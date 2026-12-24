@@ -430,7 +430,7 @@ public final class MatchEngine {
         if (queue.size() < max) {
             return true;
         }
-        if (!incoming.hasPermission("simpleuhc.queue.priority")) {
+        if (!incoming.hasPermission("uhcroyale.queue.priority")) {
             return false;
         }
         // Bump the most recently joined non-priority player to make room
@@ -438,7 +438,7 @@ public final class MatchEngine {
         long latestJoined = Long.MIN_VALUE;
         for (UUID queuedId : queue) {
             Player queued = Bukkit.getPlayer(queuedId);
-            if (queued != null && queued.hasPermission("simpleuhc.queue.priority")) {
+            if (queued != null && queued.hasPermission("uhcroyale.queue.priority")) {
                 continue;
             }
             long joinedAt = queueJoinedAt.getOrDefault(queuedId, 0L);
@@ -1599,7 +1599,7 @@ public final class MatchEngine {
                 if (!player.isOnline()) {
                     return;
                 }
-                if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+                if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin")) {
                     return;
                 }
                 boolean outsideLobby = !worldManager.isLobbyWorld(player.getWorld(), cfg);
@@ -2102,6 +2102,7 @@ public final class MatchEngine {
         combatLogger.clear();
         supplyCrates.clearAll();
         teamManager.clearAutoFilledTeams();
+        plugin.staffManager().resetMatchCounters();
         lobbyCountdown = -1;
         countdownPaused = false;
         phaseRemainingSeconds = 0L;
@@ -2140,7 +2141,7 @@ public final class MatchEngine {
 
     public void resetPlayerForLobby(Player player) {
         player.getScheduler().run(plugin, task -> {
-            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("simpleuhc.admin")) {
+            if (player.getGameMode() == GameMode.CREATIVE && player.hasPermission("uhcroyale.admin")) {
                 return;
             }
             if (!plugin.staffManager().isInStaffMode(player.getUniqueId())) {

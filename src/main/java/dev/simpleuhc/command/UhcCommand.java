@@ -103,7 +103,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     msg.send(sender, "general.players-only");
                     return true;
                 }
-                if (!matchEngine.isSpectator(player.getUniqueId()) && !player.hasPermission("simpleuhc.staff")) {
+                if (!matchEngine.isSpectator(player.getUniqueId()) && !player.hasPermission("uhcroyale.staff")) {
                     msg.send(player, "general.no-permission");
                     return true;
                 }
@@ -114,7 +114,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                     msg.send(sender, "general.players-only");
                     return true;
                 }
-                if (!player.hasPermission("simpleuhc.host")) {
+                if (!player.hasPermission("uhcroyale.host")) {
                     msg.send(player, "general.no-permission");
                     return true;
                 }
@@ -122,7 +122,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             }
             case "start" -> handleStart(sender, args, msg);
             case "pause" -> {
-                if (!sender.hasPermission("simpleuhc.host")) {
+                if (!sender.hasPermission("uhcroyale.host")) {
                     msg.send(sender, "general.no-permission");
                     return true;
                 }
@@ -137,7 +137,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 ));
             }
             case "stop" -> {
-                if (!sender.hasPermission("simpleuhc.host")) {
+                if (!sender.hasPermission("uhcroyale.host")) {
                     msg.send(sender, "general.no-permission");
                     return true;
                 }
@@ -146,7 +146,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 }
             }
             case "skip" -> {
-                if (!sender.hasPermission("simpleuhc.host")) {
+                if (!sender.hasPermission("uhcroyale.host")) {
                     msg.send(sender, "general.no-permission");
                     return true;
                 }
@@ -166,7 +166,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             case "top" -> handleTop(sender, msg);
             case "history" -> handleHistory(sender, msg);
             case "setlobby" -> {
-                if (!sender.hasPermission("simpleuhc.admin")) {
+                if (!sender.hasPermission("uhcroyale.admin")) {
                     msg.send(sender, "general.no-permission");
                     return true;
                 }
@@ -179,7 +179,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 msg.send(player, "general.lobby-set");
             }
             case "setdeathmatch" -> {
-                if (!sender.hasPermission("simpleuhc.admin")) {
+                if (!sender.hasPermission("uhcroyale.admin")) {
                     msg.send(sender, "general.no-permission");
                     return true;
                 }
@@ -194,7 +194,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             case "npc" -> handleNpc(sender, args, msg);
             case "holo" -> handleHolo(sender, args, msg);
             case "reload" -> {
-                if (!sender.hasPermission("simpleuhc.admin")) {
+                if (!sender.hasPermission("uhcroyale.admin")) {
                     msg.send(sender, "general.no-permission");
                     return true;
                 }
@@ -208,7 +208,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleResetStats(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.admin")) {
+        if (!sender.hasPermission("uhcroyale.admin")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -235,7 +235,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleStart(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.host")) {
+        if (!sender.hasPermission("uhcroyale.host")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -252,7 +252,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleMode(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.host")) {
+        if (!sender.hasPermission("uhcroyale.host")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -308,7 +308,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleSize(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.host")) {
+        if (!sender.hasPermission("uhcroyale.host")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -392,7 +392,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleCrate(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.admin")) {
+        if (!sender.hasPermission("uhcroyale.admin")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -474,7 +474,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private void handleScenarios(CommandSender sender, String[] args, Messages msg) {
         if (args.length >= 3 && args[1].equalsIgnoreCase("toggle")) {
-            if (!sender.hasPermission("simpleuhc.host")) {
+            if (!sender.hasPermission("uhcroyale.host")) {
                 msg.send(sender, "general.no-permission");
                 return;
             }
@@ -505,7 +505,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private void handleStats(CommandSender sender, String[] args, Messages msg) {
         if (args.length >= 3 && args[1].equalsIgnoreCase("reset")) {
-            if (!sender.hasPermission("simpleuhc.admin")) {
+            if (!sender.hasPermission("uhcroyale.admin")) {
                 msg.send(sender, "general.no-permission");
                 return;
             }
@@ -573,7 +573,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleNpc(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.admin")) {
+        if (!sender.hasPermission("uhcroyale.admin")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -637,7 +637,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleHolo(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.admin")) {
+        if (!sender.hasPermission("uhcroyale.admin")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -722,7 +722,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleDebug(CommandSender sender, String[] args, Messages msg) {
-        if (!sender.hasPermission("simpleuhc.staff")) {
+        if (!sender.hasPermission("uhcroyale.staff")) {
             msg.send(sender, "general.no-permission");
             return;
         }
@@ -740,7 +740,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         String dmMode = plugin.deathmatchArena().isCustomArenaConfigured(plugin.pluginConfig())
             ? "Custom (" + plugin.pluginConfig().deathmatch().world() + ")"
             : "Surface (0,0)";
-        sender.sendMessage(msg.parse("<dark_red><bold>SimpleUHC Debug</bold></dark_red>"));
+        sender.sendMessage(msg.parse("<dark_red><bold>UHC ROYALE Debug</bold></dark_red>"));
         sender.sendMessage(msg.parse("<gray>Phase:</gray> <white>" + matchEngine.phase() + "</white> <dark_gray>|</dark_gray> <gray>Timer:</gray> <yellow>" + PluginConfig.formatDuration(matchEngine.phaseRemainingSeconds()) + "</yellow>"));
         sender.sendMessage(msg.parse("<gray>Queue:</gray> <gold>" + matchEngine.queue().size() + "</gold> <dark_gray>|</dark_gray> <gray>Alive:</gray> <green>" + matchEngine.alive().size() + "</green> <dark_gray>|</dark_gray> <gray>Countdown:</gray> <white>" + matchEngine.lobbyCountdown() + "</white>"));
         sender.sendMessage(msg.parse("<gray>World:</gray> <aqua>" + matchWorldName + "</aqua> <dark_gray>|</dark_gray> <gray>Standby:</gray> <green>" + plugin.worldManager().standbyStatus() + "</green> <dark_gray>|</dark_gray> <gray>Border:</gray> <red>±" + Math.round(matchEngine.currentBorderRadius()) + "</red>"));
@@ -750,11 +750,11 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
     private boolean canUseSubcommand(CommandSender sender, String sub) {
         return switch (sub) {
             case "join", "leave", "toggle", "spectate", "scenarios", "stats", "top", "history" -> true;
-            case "tp" -> sender.hasPermission("simpleuhc.staff")
+            case "tp" -> sender.hasPermission("uhcroyale.staff")
                 || (sender instanceof Player p && matchEngine.isSpectator(p.getUniqueId()));
-            case "debug" -> sender.hasPermission("simpleuhc.staff");
-            case "host", "start", "pause", "stop", "skip", "mode", "size" -> sender.hasPermission("simpleuhc.host");
-            case "crate", "resetstats", "setlobby", "setdeathmatch", "npc", "holo", "reload" -> sender.hasPermission("simpleuhc.admin");
+            case "debug" -> sender.hasPermission("uhcroyale.staff");
+            case "host", "start", "pause", "stop", "skip", "mode", "size" -> sender.hasPermission("uhcroyale.host");
+            case "crate", "resetstats", "setlobby", "setdeathmatch", "npc", "holo", "reload" -> sender.hasPermission("uhcroyale.admin");
             default -> false;
         };
     }
@@ -772,12 +772,12 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             return List.of();
         }
         if (args.length == 2 && sub.equals("scenarios")) {
-            return sender.hasPermission("simpleuhc.host") && "toggle".startsWith(args[1].toLowerCase(Locale.ROOT))
+            return sender.hasPermission("uhcroyale.host") && "toggle".startsWith(args[1].toLowerCase(Locale.ROOT))
                 ? List.of("toggle")
                 : List.of();
         }
         if (args.length == 3 && sub.equals("scenarios") && args[1].equalsIgnoreCase("toggle")
-            && sender.hasPermission("simpleuhc.host")) {
+            && sender.hasPermission("uhcroyale.host")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
             return Arrays.stream(Scenario.values()).map(Scenario::id).filter(id -> id.startsWith(prefix)).toList();
         }
@@ -832,7 +832,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         if (args.length == 2 && sub.equals("stats")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             var list = new java.util.ArrayList<String>();
-            if (sender.hasPermission("simpleuhc.admin") && "reset".startsWith(prefix)) {
+            if (sender.hasPermission("uhcroyale.admin") && "reset".startsWith(prefix)) {
                 list.add("reset");
             }
             Bukkit.getOnlinePlayers().stream().map(Player::getName)
@@ -840,7 +840,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             return list;
         }
         if (args.length == 3 && sub.equals("stats") && args[1].equalsIgnoreCase("reset")
-            && sender.hasPermission("simpleuhc.admin")) {
+            && sender.hasPermission("uhcroyale.admin")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
             return Bukkit.getOnlinePlayers().stream().map(Player::getName)
                 .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();

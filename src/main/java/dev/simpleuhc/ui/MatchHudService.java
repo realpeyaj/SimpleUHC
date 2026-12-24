@@ -253,7 +253,7 @@ public final class MatchHudService {
         cache.lastVisSignature = sig;
         cache.visResyncCounter = 0;
 
-        boolean viewerIsStaff = viewer.hasPermission("simpleuhc.staff");
+        boolean viewerIsStaff = viewer.hasPermission("uhcroyale.staff");
         boolean viewerInStaffMode = staffManager.isInStaffMode(viewerId);
         for (Player other : Bukkit.getOnlinePlayers()) {
             UUID otherId = other.getUniqueId();
@@ -277,7 +277,7 @@ public final class MatchHudService {
 
     private void syncArenaVisibility(Player viewer) {
         UUID viewerId = viewer.getUniqueId();
-        boolean viewerIsStaff = viewer.hasPermission("simpleuhc.staff");
+        boolean viewerIsStaff = viewer.hasPermission("uhcroyale.staff");
         for (Player other : Bukkit.getOnlinePlayers()) {
             UUID otherId = other.getUniqueId();
             if (otherId.equals(viewerId)) {
@@ -311,7 +311,7 @@ public final class MatchHudService {
         player.sendPlayerListHeaderAndFooter(Component.empty(), Component.empty());
         player.playerListName(null);
 
-        boolean viewerIsStaff = player.hasPermission("simpleuhc.staff");
+        boolean viewerIsStaff = player.hasPermission("uhcroyale.staff");
         boolean viewerInStaffMode = staffManager.isInStaffMode(id);
         boolean arenaOnly = plugin.pluginConfig().tablist().arenaOnly();
         for (Player other : Bukkit.getOnlinePlayers()) {

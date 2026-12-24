@@ -50,7 +50,7 @@ public final class SpectatorMenu {
     public void open(Player spectator) {
         UUID specId = spectator.getUniqueId();
         PluginConfig cfg = plugin.pluginConfig();
-        boolean teammatesOnly = cfg.rules().spectatorTeammatesOnly() && !spectator.hasPermission("simpleuhc.staff");
+        boolean teammatesOnly = cfg.rules().spectatorTeammatesOnly() && !spectator.hasPermission("uhcroyale.staff");
 
         List<Player> targets = new ArrayList<>();
         for (UUID aliveId : matchEngine.alive()) {
@@ -107,7 +107,7 @@ public final class SpectatorMenu {
         }
 
         if (plugin.pluginConfig().rules().spectatorTeammatesOnly()
-            && !spectator.hasPermission("simpleuhc.staff")
+            && !spectator.hasPermission("uhcroyale.staff")
             && !teamManager.areTeammates(spectator.getUniqueId(), targetId)) {
             spectator.closeInventory();
             plugin.messages().send(spectator, "match.spectator-teammates-only");
