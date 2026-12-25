@@ -12,7 +12,7 @@ import java.lang.reflect.Method;
 
 /**
  * Runtime bridge for Canvas's async respawn events so the plugin compiles cleanly against
- * Paper 1.21.11 (Java 21 bytecode) while natively supporting Haybale / Canvas 26.x.
+ * Paper 26.x (Java 25) while natively supporting Haybale / Canvas 26.x.
  */
 public final class CanvasRespawnBridge implements Listener {
 

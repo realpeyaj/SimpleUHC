@@ -48,7 +48,7 @@
 
 **Requirements:** Paper, Purpur, Haybale, or Canvas `26.x`, Java `25+` (optional: PlaceholderAPI, TAB, Worlds, FancyNpcs, FancyHolograms).
 
-1. Drop `UHCRoyale-1.1.jar` into your server's `plugins/` folder and restart.
+1. Drop `UHCRoyale-<version>.jar` into your server's `plugins/` folder and restart.
 2. Stand at your lobby spawn and run `/uhc setlobby` (and `/uhc setdeathmatch` at your arena center if using a custom arena).
 3. Edit `plugins/UHCRoyale/config.yml` if needed, run `/uhc reload`, and open `/uhc host` to verify settings.
 

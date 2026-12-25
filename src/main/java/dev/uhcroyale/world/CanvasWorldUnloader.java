@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 
 /**
  * Runtime bridge for Canvas's Server#unloadWorldAsync so the plugin compiles cleanly against
- * Paper 1.21.11 (Java 21 bytecode) while using async world unloading on Haybale / Canvas 26.x.
+ * Paper 26.x (Java 25) while using async world unloading on Haybale / Canvas 26.x.
  */
 final class CanvasWorldUnloader {
 

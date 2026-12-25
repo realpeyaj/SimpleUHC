@@ -349,9 +349,12 @@ public final class WebDashboardServer {
         for (String pair : rawQuery.split("&")) {
             int idx = pair.indexOf('=');
             if (idx > 0) {
-                String k = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8);
-                String v = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8);
-                out.put(k, v);
+                try {
+                    String k = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8);
+                    String v = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8);
+                    out.put(k, v);
+                } catch (IllegalArgumentException ignored) {
+                }
             }
         }
         return out;
