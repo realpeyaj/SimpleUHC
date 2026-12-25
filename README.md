@@ -63,7 +63,7 @@
 
 | Command | Description | Permission |
 | :--- | :--- | :--- |
-| `/uhc join \| leave \| spectate \| stats` | Queue, forfeit, spectate, or view stats | — |
+| `/uhc join \| leave \| spectate \| info \| stats` | Queue, forfeit, spectate, match info, or stats | — |
 | `/team [gui \| lock \| coords \| chat]` | Banner team GUI, privacy lock, coords ping, team chat | — |
 | `/uhc host \| start \| pause \| stop \| skip` | Open Host GUI or control match lifecycle | `uhcroyale.host` |
 | `/uhc mode \| size \| scenarios` | Change team size, border radius, or scenarios | `uhcroyale.host` |

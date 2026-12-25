@@ -290,7 +290,8 @@ public record PluginConfig(
     public record Discord(
         String webhookUrl,
         boolean announceStart,
-        boolean announceEnd
+        boolean announceEnd,
+        String footer
     ) {}
 
     public record Sounds(
@@ -569,7 +570,8 @@ public record PluginConfig(
         var discord = new Discord(
             cfg.getString("discord.webhook-url", ""),
             cfg.getBoolean("discord.announce-start", true),
-            cfg.getBoolean("discord.announce-end", true)
+            cfg.getBoolean("discord.announce-end", true),
+            cfg.getString("discord.footer", "UHC ROYALE")
         );
 
         var storage = new Storage(

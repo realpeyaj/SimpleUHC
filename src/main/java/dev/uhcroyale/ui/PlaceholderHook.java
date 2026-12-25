@@ -84,6 +84,9 @@ public final class PlaceholderHook extends PlaceholderExpansion {
                 if (phase == dev.uhcroyale.match.MatchPhase.PREPARING) {
                     yield "Preparing " + plugin.worldManager().standbyProgressPercent() + "%";
                 }
+                if (phase == dev.uhcroyale.match.MatchPhase.LOBBY && matchEngine.isCountdownPaused()) {
+                    yield "Paused";
+                }
                 if (matchEngine.lobbyCountdown() >= 0) {
                     yield "Starting in " + matchEngine.lobbyCountdown() + "s";
                 }

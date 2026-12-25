@@ -168,6 +168,18 @@ public final class ScoreboardService {
             globalTask.cancel();
             globalTask = null;
         }
+        if (plugin.isEnabled() && !states.isEmpty()) {
+            ScoreboardManager manager = Bukkit.getScoreboardManager();
+            if (manager != null) {
+                Scoreboard main = manager.getMainScoreboard();
+                for (UUID id : states.keySet()) {
+                    Player p = Bukkit.getPlayer(id);
+                    if (p != null && p.isOnline()) {
+                        p.getScheduler().run(plugin, t -> p.setScoreboard(main), null);
+                    }
+                }
+            }
+        }
         tracked.clear();
         states.clear();
     }

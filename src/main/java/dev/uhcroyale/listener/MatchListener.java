@@ -917,6 +917,11 @@ public final class MatchListener implements Listener {
             event.setCancelled(true);
             return;
         }
+        if ((block.getType() == Material.CHEST || block.getType() == Material.TRAPPED_CHEST)
+            && supplyCrates.isAdjacentToCrateChest(block)) {
+            event.setCancelled(true);
+            return;
+        }
         if (isProtectedLobbyAction(player, block.getWorld(), cfg)
             || ((matchEngine.phase() == MatchPhase.SCATTERING || matchEngine.isDeathmatchFrozen())
                 && matchEngine.isAlive(player.getUniqueId()))) {

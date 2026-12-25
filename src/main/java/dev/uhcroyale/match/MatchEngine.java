@@ -999,6 +999,11 @@ public final class MatchEngine {
     }
 
     private void tickPvp(PluginConfig cfg) {
+        if (phaseRemainingSeconds <= 5 && phaseRemainingSeconds >= 1) {
+            showCountdownTitle(matchAudience(), phaseRemainingSeconds, "<gray>Border shrinking soon...</gray>");
+            float pitch = 0.85f + ((6 - phaseRemainingSeconds) * 0.12f);
+            plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.COUNTDOWN, pitch);
+        }
         if (phaseRemainingSeconds <= 0) {
             enterMeetup(cfg, false);
             return;

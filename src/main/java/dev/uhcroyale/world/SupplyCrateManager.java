@@ -155,12 +155,12 @@ public final class SupplyCrateManager {
                 return;
             }
             Bukkit.getRegionScheduler().run(plugin, world, cx, cz, task -> {
-                int groundY = resolveGroundY(world, x, z, inDeathmatchArena, referenceY);
-                if (groundY <= world.getMinHeight() + 2 || groundY >= world.getMaxHeight() - 3) {
+                int[] drySpot = resolveDryCrateSpot(world, x, z, inDeathmatchArena, referenceY);
+                if (drySpot == null) {
                     future.complete(null);
                     return;
                 }
-                animateSkyDrop(world, x, groundY, z, inDeathmatchArena, future);
+                animateSkyDrop(world, drySpot[0], drySpot[1], drySpot[2], inDeathmatchArena, future);
             });
         });
         return future;
@@ -237,6 +237,37 @@ public final class SupplyCrateManager {
                 future.complete(chestLoc);
             }
         }, 2L, 2L);
+    }
+
+    private int[] resolveDryCrateSpot(World world, int originX, int originZ, boolean inDeathmatchArena, int referenceY) {
+        int minX = (originX >> 4) << 4;
+        int minZ = (originZ >> 4) << 4;
+        int maxX = minX + 15;
+        int maxZ = minZ + 15;
+        for (int radius = 0; radius <= 6; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (radius > 0 && Math.abs(dx) != radius && Math.abs(dz) != radius) {
+                        continue;
+                    }
+                    int tx = originX + dx;
+                    int tz = originZ + dz;
+                    if (tx < minX || tx > maxX || tz < minZ || tz > maxZ) {
+                        continue;
+                    }
+                    int gy = resolveGroundY(world, tx, tz, inDeathmatchArena, referenceY);
+                    if (gy <= world.getMinHeight() + 2 || gy >= world.getMaxHeight() - 3) {
+                        continue;
+                    }
+                    Block ground = world.getBlockAt(tx, gy, tz);
+                    Block above = world.getBlockAt(tx, gy + 1, tz);
+                    if (!ground.isLiquid() && !ground.isPassable() && !above.isLiquid()) {
+                        return new int[]{tx, gy, tz};
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private int resolveGroundY(World world, int x, int z, boolean inDeathmatchArena, int referenceY) {
@@ -422,6 +453,20 @@ public final class SupplyCrateManager {
 
     public boolean isProtectedStructureBlock(Block block) {
         return block != null && !protectedBlocks.isEmpty() && protectedBlocks.contains(CratePos.of(block));
+    }
+
+    public boolean isAdjacentToCrateChest(Block block) {
+        if (block == null || cratesByChest.isEmpty()) {
+            return false;
+        }
+        UUID uid = block.getWorld().getUID();
+        int x = block.getX();
+        int y = block.getY();
+        int z = block.getZ();
+        return cratesByChest.containsKey(new CratePos(uid, x + 1, y, z))
+            || cratesByChest.containsKey(new CratePos(uid, x - 1, y, z))
+            || cratesByChest.containsKey(new CratePos(uid, x, y, z + 1))
+            || cratesByChest.containsKey(new CratePos(uid, x, y, z - 1));
     }
 
     /**

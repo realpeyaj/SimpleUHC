@@ -26,7 +26,7 @@ import java.util.Optional;
 public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-        "join", "leave", "toggle", "spectate", "tp", "host", "start", "pause", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "resetstats", "top", "history", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
+        "join", "leave", "toggle", "spectate", "tp", "info", "host", "start", "pause", "stop", "skip", "mode", "size", "crate", "scenarios", "stats", "resetstats", "top", "history", "setlobby", "setdeathmatch", "npc", "holo", "reload", "debug"
     );
     private static final List<String> MODE_PRESETS = List.of("solo", "duo", "trio", "squad", "to2", "to3", "to4");
     private static final List<String> SIZE_PRESETS = List.of("350x350", "500x500", "750x750", "1000x1000", "dm");
@@ -109,6 +109,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 }
                 plugin.spectatorMenu().open(player);
             }
+            case "info" -> handleInfo(sender, msg);
             case "host" -> {
                 if (!(sender instanceof Player player)) {
                     msg.send(sender, "general.players-only");
@@ -205,6 +206,37 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             default -> sender.sendMessage(msg.parse("<red>Unknown subcommand.</red> <gray>Try /uhc join</gray>"));
         }
         return true;
+    }
+
+    private void handleInfo(CommandSender sender, Messages msg) {
+        PluginConfig cfg = plugin.pluginConfig();
+        int teamSize = cfg.queue().teamSize();
+        String mode = teamSize <= 1 ? "Solo" : "To" + teamSize;
+        int worldR = (int) Math.round(cfg.border().initialDiameter() / 2.0);
+        int maxHp = (int) Math.round(cfg.rules().maxHealth());
+        String regen = cfg.rules().naturalRegeneration() ? "<green>ON</green>" : "<red>OFF</red>";
+        String hunger = cfg.rules().hungerDrain() ? "<green>ON</green>" : "<red>OFF</red>";
+        String dm = cfg.deathmatch().enabled()
+            ? "<green>ON</green> <dark_gray>(±" + Math.round(cfg.deathmatch().initialDiameter() / 2.0) + ")</dark_gray>"
+            : "<red>OFF</red>";
+        String crates = cfg.supplyCrates().enabled() ? "<green>ON</green>" : "<red>OFF</red>";
+        sender.sendMessage(msg.parse("<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> <gray>Match Info</gray>"));
+        sender.sendMessage(msg.parse(
+            " <gray>Mode:</gray> <aqua>" + mode + "</aqua>"
+                + " <dark_gray>│</dark_gray> <gray>Border:</gray> <white>±" + worldR + "</white>"
+                + " <dark_gray>│</dark_gray> <gray>Max HP:</gray> <red>" + maxHp + "</red>"
+        ));
+        sender.sendMessage(msg.parse(
+            " <gray>Natural Regen:</gray> " + regen
+                + " <dark_gray>│</dark_gray> <gray>Hunger Drain:</gray> " + hunger
+        ));
+        sender.sendMessage(msg.parse(
+            " <gray>Deathmatch:</gray> " + dm
+                + " <dark_gray>│</dark_gray> <gray>Crates:</gray> " + crates
+        ));
+        sender.sendMessage(msg.parse(
+            " <gray>Scenarios:</gray> <gold>" + scenarioManager.formatActiveList() + "</gold>"
+        ));
     }
 
     private void handleResetStats(CommandSender sender, String[] args, Messages msg) {
@@ -792,7 +824,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
 
     private boolean canUseSubcommand(CommandSender sender, String sub) {
         return switch (sub) {
-            case "join", "leave", "toggle", "spectate", "scenarios", "stats", "top", "history" -> true;
+            case "join", "leave", "toggle", "spectate", "info", "scenarios", "stats", "top", "history" -> true;
             case "tp" -> sender.hasPermission("uhcroyale.staff")
                 || (sender instanceof Player p && matchEngine.isSpectator(p.getUniqueId()));
             case "debug" -> sender.hasPermission("uhcroyale.staff");

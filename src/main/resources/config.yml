@@ -261,6 +261,7 @@ discord:
   webhook-url: ""
   announce-start: true
   announce-end: true
+  footer: "UHC ROYALE"
 
 storage:
   # sqlite (default, zero-setup) or mysql (MySQL / MariaDB for multi-server networks)

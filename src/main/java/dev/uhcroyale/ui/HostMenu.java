@@ -48,6 +48,7 @@ public final class HostMenu {
     private static final int SLOT_DM_TOGGLE = 24;
 
     private static final int SLOT_START_OR_SKIP = 30;
+    private static final int SLOT_PAUSE = 31;
     private static final int SLOT_STOP = 32;
 
     private static final int[] WORLD_RADII = {350, 500, 650, 800};
@@ -189,6 +190,14 @@ public final class HostMenu {
                 }
                 return;
             }
+            case SLOT_PAUSE -> {
+                if (!inLobby) {
+                    plugin.messages().send(host, "queue.match-running");
+                    return;
+                }
+                boolean paused = matchEngine.toggleCountdownPause();
+                plugin.sounds().play(host, paused ? SoundEffects.Cue.QUEUE_LEAVE : SoundEffects.Cue.QUEUE_JOIN);
+            }
             case SLOT_STOP -> {
                 host.closeInventory();
                 if (!matchEngine.forceStop()) {
@@ -316,6 +325,21 @@ public final class HostMenu {
                 Material.YELLOW_DYE,
                 "<yellow><bold>Skip Phase</bold></yellow>",
                 List.of("<gray>Current:</gray> <white>" + matchEngine.phase().label() + "</white>", "<gray>Click to advance phase</gray>")
+            ));
+        }
+
+        if (matchEngine.phase() == MatchPhase.LOBBY) {
+            boolean paused = matchEngine.isCountdownPaused();
+            inv.setItem(SLOT_PAUSE, item(
+                paused ? Material.REDSTONE_TORCH : Material.CLOCK,
+                "<yellow><bold>Countdown:</bold></yellow> " + (paused ? "<red>PAUSED</red>" : "<green>ACTIVE</green>"),
+                List.of(paused ? "<gray>Click to resume lobby countdown</gray>" : "<gray>Click to pause lobby countdown</gray>")
+            ));
+        } else {
+            inv.setItem(SLOT_PAUSE, item(
+                Material.GRAY_DYE,
+                "<gray><bold>Countdown Pause</bold></gray>",
+                List.of("<dark_gray>Lobby only</dark_gray>")
             ));
         }
 

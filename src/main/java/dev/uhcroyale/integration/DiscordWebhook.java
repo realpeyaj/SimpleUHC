@@ -45,7 +45,8 @@ public final class DiscordWebhook {
             new EmbedField("Players", String.valueOf(players), true),
             new EmbedField("Border", "±" + borderRadius, true)
         );
-        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Started", null, fields, "mc-uhc.peyaj.lol", BRAND_COLOR_RED, null);
+        String footer = (cfg.footer() != null && !cfg.footer().isBlank()) ? cfg.footer() : "UHC ROYALE";
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Started", null, fields, footer, BRAND_COLOR_RED, null);
     }
 
     public void announceMatchEnd(
@@ -113,7 +114,8 @@ public final class DiscordWebhook {
             fields.add(new EmbedField("Top Killers", top.toString(), false));
         }
 
-        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Results", description, fields, "stats.peyaj.lol", VICTORY_COLOR_GOLD, thumbnailUrl);
+        String footer = (cfg.footer() != null && !cfg.footer().isBlank()) ? cfg.footer() : "UHC ROYALE";
+        sendEmbed(cfg.webhookUrl(), "UHC ROYALE — Match Results", description, fields, footer, VICTORY_COLOR_GOLD, thumbnailUrl);
     }
 
     private void sendEmbed(
@@ -166,7 +168,7 @@ public final class DiscordWebhook {
         HttpRequest request = HttpRequest.newBuilder(uri)
             .timeout(Duration.ofSeconds(8))
             .header("Content-Type", "application/json")
-            .header("User-Agent", "UHCRoyale/1.0")
+            .header("User-Agent", "UHCRoyale")
             .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
             .build();
 

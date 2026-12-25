@@ -286,10 +286,12 @@ public final class MatchWorldManager {
         overworld.setThundering(false);
         overworld.setWeatherDuration(0);
         overworld.setGameRule(GameRules.ADVANCE_WEATHER, !config.worlds().alwaysClearWeather());
+        overworld.getWorldBorder().setSize(config.border().initialDiameter());
         if (worlds.nether() != null) {
             worlds.nether().setGameRule(GameRules.SPAWN_MOBS, true);
             worlds.nether().setGameRule(GameRules.LOCATOR_BAR, false);
             worlds.nether().setGameRule(GameRules.NATURAL_HEALTH_REGENERATION, naturalRegen);
+            worlds.nether().getWorldBorder().setSize(Math.max(100.0, config.border().initialDiameter() / 4.0));
         }
     }
 

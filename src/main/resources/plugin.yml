@@ -10,7 +10,7 @@ softdepend: [PlaceholderAPI, Worlds, TAB, FancyNpcs, FancyHolograms]
 commands:
   uhc:
     description: Manage UHC Royale queue, matches, scenarios, and host controls.
-    usage: /uhc <join|leave|toggle|spectate|scenarios|stats|top|history>
+    usage: /uhc <join|leave|toggle|spectate|info|scenarios|stats|top|history>
     aliases: [uhcroyale]
   team:
     description: Manage UHC teams, banner slots, coords, and team chat.
