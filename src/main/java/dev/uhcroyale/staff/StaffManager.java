@@ -248,7 +248,22 @@ public final class StaffManager {
     public void resetMatchCounters() {
         matchOreCounts.clear();
         lastOreAlertMillis.clear();
-        frozenPlayers.clear();
+        if (!frozenPlayers.isEmpty()) {
+            var remaining = java.util.List.copyOf(frozenPlayers);
+            frozenPlayers.clear();
+            for (UUID frozenId : remaining) {
+                Player target = Bukkit.getPlayer(frozenId);
+                if (target != null && target.isOnline()) {
+                    target.getScheduler().run(plugin, t -> {
+                        target.clearTitle();
+                        target.sendMessage(plugin.messages().parse(
+                            "<dark_red><bold>UHC ROYALE</bold></dark_red> <dark_gray>│</dark_gray> <green>You have been unfrozen (match ended).</green>"
+                        ));
+                    }, null);
+                    broadcastStaff("<yellow>Auto-unfroze</yellow> <white>" + target.getName() + "</white> <gray>(match ended).</gray>");
+                }
+            }
+        }
     }
 
     public void handleQuit(Player player) {

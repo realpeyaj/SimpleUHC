@@ -234,6 +234,10 @@ public final class UHCRoyale extends JavaPlugin {
     }
 
     public void reloadPlugin() {
+        reloadPlugin(true);
+    }
+
+    public void reloadPlugin(boolean resetScenarios) {
         reloadConfig();
         mergeMissingConfigDefaults();
         this.pluginConfig = PluginConfig.load(getConfig());
@@ -243,7 +247,9 @@ public final class UHCRoyale extends JavaPlugin {
         this.goldenHeadRecipe.register(pluginConfig.rules().goldenHead(), messages);
         this.supplyCrateManager.reloadLoot();
         if (matchEngine.phase() == dev.uhcroyale.match.MatchPhase.LOBBY) {
-            this.scenarioManager.resetToDefaults(pluginConfig);
+            if (resetScenarios) {
+                this.scenarioManager.resetToDefaults(pluginConfig);
+            }
             this.matchEngine.syncLobbyBorderDisplay();
             this.worldManager.prewarmStandby(pluginConfig);
         }

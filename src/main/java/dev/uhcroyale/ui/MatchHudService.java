@@ -343,6 +343,25 @@ public final class MatchHudService {
         MatchPhase phase = matchEngine.phase();
         HudCache cache = caches.computeIfAbsent(id, k -> new HudCache());
 
+        if (staffManager.isFrozen(id)) {
+            sendActionBar(player, cache, "<red><bold>⚠ FROZEN</bold></red> <dark_gray>│</dark_gray> <gray>Do not log out — check chat</gray>");
+            return;
+        }
+
+        if (staffManager.isInStaffMode(id) && !matchEngine.isAlive(id)) {
+            String vanishTag = staffManager.isVanished(id) ? "<green>ON</green>" : "<red>OFF</red>";
+            String staffBar = "<dark_gray>[</dark_gray><red><bold>STAFF</bold></red><dark_gray>]</dark_gray> <gray>Vanish:</gray> " + vanishTag;
+            if (matchEngine.isMatchWorld(player.getWorld()) && (phase.isActiveMatch() || phase == MatchPhase.ENDED)) {
+                staffBar += " <dark_gray>│</dark_gray> <gray>Alive:</gray> <white>" + matchEngine.alive().size()
+                    + "</white> <dark_gray>│</dark_gray> <gray>Border:</gray> <red>±" + Math.round(matchEngine.currentBorderRadius())
+                    + "</red> <dark_gray>│</dark_gray> <yellow>Press F</yellow>";
+            } else {
+                staffBar += " <dark_gray>│</dark_gray> <gray>Press</gray> <yellow>F</yellow> <gray>to Teleport</gray>";
+            }
+            sendActionBar(player, cache, staffBar);
+            return;
+        }
+
         if (matchEngine.isMatchWorld(player.getWorld()) && (phase.isActiveMatch() || phase == MatchPhase.ENDED)) {
             if (matchEngine.isSpectator(id)) {
                 clampSpectatorToBorder(player);
@@ -436,19 +455,23 @@ public final class MatchHudService {
     }
 
     private void clampSpectatorToBorder(Player spectator) {
-        double limit = Math.max(8.0, matchEngine.currentBorderRadius() - 4.0);
         Location loc = spectator.getLocation();
-        Location center = matchEngine.activeBorderCenter();
-        double cx = center != null ? center.getX() : 0.0;
-        double cz = center != null ? center.getZ() : 0.0;
-        double dx = loc.getX() - cx;
-        double dz = loc.getZ() - cz;
-        if (Math.abs(dx) <= limit && Math.abs(dz) <= limit) {
+        if (loc.getWorld() == null) {
             return;
         }
-        double clampedX = cx + Math.max(-limit + 2.0, Math.min(limit - 2.0, dx));
-        double clampedZ = cz + Math.max(-limit + 2.0, Math.min(limit - 2.0, dz));
-        Location inside = new Location(loc.getWorld(), clampedX, Math.max(loc.getY(), 70.0), clampedZ, loc.getYaw(), loc.getPitch());
+        var border = loc.getWorld().getWorldBorder();
+        Location center = border.getCenter();
+        double half = border.getSize() / 2.0;
+        double dx = loc.getX() - center.getX();
+        double dz = loc.getZ() - center.getZ();
+        if (Math.max(Math.abs(dx), Math.abs(dz)) <= half + 2.0) {
+            return;
+        }
+        double clamp = Math.max(2.0, half - 2.0);
+        double clampedX = center.getX() + Math.max(-clamp, Math.min(clamp, dx));
+        double clampedZ = center.getZ() + Math.max(-clamp, Math.min(clamp, dz));
+        double clampedY = Math.max(loc.getY(), loc.getWorld().getMinHeight() + 4.0);
+        Location inside = new Location(loc.getWorld(), clampedX, clampedY, clampedZ, loc.getYaw(), loc.getPitch());
         spectator.teleportAsync(inside);
     }
 

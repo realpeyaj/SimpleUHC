@@ -268,7 +268,15 @@ public final class TeamManager {
     }
 
     public void handleQuit(UUID playerId) {
+        handleQuit(playerId, false);
+    }
+
+    public boolean handleQuit(UUID playerId, boolean removeFromTeam) {
         pendingInvites.remove(playerId);
+        if (removeFromTeam) {
+            return leave(playerId).isPresent();
+        }
+        return false;
     }
 
     public boolean toggleTeamChat(UUID playerId) {

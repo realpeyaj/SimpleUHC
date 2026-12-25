@@ -425,6 +425,39 @@ public final class MatchEngine {
         return true;
     }
 
+    /**
+     * Auto-queues a teammate who joins a party/banner while the party leader is already queued.
+     */
+    public void syncTeammateToQueueIfLeaderQueued(Player member) {
+        PluginConfig cfg = plugin.pluginConfig();
+        if (phase != MatchPhase.LOBBY || cfg.queue().teamSize() <= 1) {
+            return;
+        }
+        UUID id = member.getUniqueId();
+        if (queue.contains(id) || plugin.staffManager().isInStaffMode(id)) {
+            return;
+        }
+        teamManager.teamOf(id).ifPresent(team -> {
+            if (team.leader().equals(id) || !queue.contains(team.leader())) {
+                return;
+            }
+            if (!ensureQueueCapacity(member, cfg)) {
+                plugin.messages().send(member, "queue.full");
+                return;
+            }
+            queue.add(id);
+            queueJoinedAt.put(id, System.nanoTime());
+            giveQueuedLobbyItems(member);
+            plugin.sounds().play(member, SoundEffects.Cue.QUEUE_JOIN);
+            broadcastLobbyRaw("queue.broadcast-joined", Map.of(
+                "player", member.getName(),
+                "count", String.valueOf(queue.size()),
+                "max", String.valueOf(cfg.queue().maxPlayers())
+            ));
+            evaluateCountdown();
+        });
+    }
+
     private boolean ensureQueueCapacity(Player incoming, PluginConfig cfg) {
         int max = cfg.queue().maxPlayers();
         if (queue.size() < max) {
@@ -531,27 +564,44 @@ public final class MatchEngine {
         if (!alive.remove(id)) {
             return;
         }
+        eliminatedThisMatch.add(id);
         displayedHealth.remove(id);
         playerCoords.remove(id);
         combatLogger.markReconnected(id);
         CombatTag tag = combatTags.remove(id);
         PluginConfig cfg = plugin.pluginConfig();
+        boolean taggedKill = tag != null && System.currentTimeMillis() <= tag.expiresAtMillis() && !tag.attackerId().equals(id);
 
-        // Drop inventory on forfeit so combat-tagged players cannot deny loot
+        // Drop inventory (and head if combat-tagged) on forfeit so players cannot deny loot
         player.getScheduler().run(plugin, task -> {
             if (isMatchWorld(player.getWorld())) {
                 Location dropLoc = player.getLocation();
+                notifyTeammatesDeathCoords(id, player.getName(), dropLoc);
+                World world = dropLoc.getWorld();
                 for (ItemStack item : player.getInventory().getContents()) {
                     if (item != null && !item.getType().isAir()) {
-                        dropLoc.getWorld().dropItemNaturally(dropLoc, item.clone());
+                        world.dropItemNaturally(dropLoc, item.clone());
                     }
+                }
+                if (taggedKill && cfg.rules().goldenHead().enabled()) {
+                    ItemStack headDrop;
+                    if (cfg.rules().goldenHead().dropDirectly()) {
+                        headDrop = plugin.goldenHeadRecipe().createGoldenHead(cfg.rules().goldenHead(), plugin.messages());
+                    } else {
+                        headDrop = new ItemStack(Material.PLAYER_HEAD);
+                        if (headDrop.getItemMeta() instanceof SkullMeta meta) {
+                            meta.setOwningPlayer(player);
+                            headDrop.setItemMeta(meta);
+                        }
+                    }
+                    world.dropItemNaturally(dropLoc, headDrop);
                 }
                 player.getInventory().clear();
             }
             sendToLobby(player);
         }, null);
 
-        if (tag != null && System.currentTimeMillis() <= tag.expiresAtMillis() && !tag.attackerId().equals(id)) {
+        if (taggedKill) {
             matchKills.merge(tag.attackerId(), 1, Integer::sum);
             applyKillElo(tag.attackerId(), tag.attackerName(), id, player.getName(), cfg);
             Player killerOnline = Bukkit.getPlayer(tag.attackerId());
@@ -576,6 +626,12 @@ public final class MatchEngine {
 
         plugin.sounds().play(player, SoundEffects.Cue.QUEUE_LEAVE);
         plugin.messages().send(player, "match.forfeited");
+        fireEvent(new UhcPlayerEliminateEvent(
+            id, player.getName(),
+            taggedKill ? tag.attackerId() : null,
+            taggedKill ? tag.attackerName() : null,
+            alive.size()
+        ));
         announceTeamEliminationIfWiped(id);
         scheduleWinConditionCheck();
     }
@@ -869,7 +925,7 @@ public final class MatchEngine {
         phaseRemainingSeconds = cfg.match().graceSeconds();
         graceElapsedSeconds = 0L;
         scatterImmunityUntilMillis = System.currentTimeMillis() + 5_000L;
-        finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() >= cfg.match().graceSeconds();
+        finalHealApplied = cfg.match().finalHealSeconds() <= 0 || cfg.match().finalHealSeconds() > cfg.match().graceSeconds();
         broadcastMatch("match.started", Map.of("grace", PluginConfig.formatDuration(phaseRemainingSeconds)));
         showMatchTitle("<red><bold>UHC ROYALE</bold></red>", "<gray>Grace ends in</gray> <yellow>" + PluginConfig.formatDuration(phaseRemainingSeconds) + "</yellow>");
         plugin.sounds().playTo(matchAudience(), SoundEffects.Cue.MATCH_START);
@@ -1855,7 +1911,7 @@ public final class MatchEngine {
         }
         refreshAliveTeamCount();
         healthVersion.incrementAndGet();
-        if (remainingTeams.size() <= 1 && !soloTestMatch) {
+        if (cachedAliveTeams <= 1 && !soloTestMatch) {
             TeamManager.UhcTeam winningTeam = remainingTeams.isEmpty() ? null : remainingTeams.iterator().next();
             UUID anyAlive = alive.iterator().next();
             String badgeLabel = teamManager.badgeOf(anyAlive)
@@ -1922,7 +1978,11 @@ public final class MatchEngine {
         String mode = cfg.queue().teamSize() <= 1 ? "Solo" : "To" + cfg.queue().teamSize();
         statsStore.recordMatch(new StatsStore.MatchRecord(
             0L, now, mode, historyWinner, winnerKills, initialParticipantCount, duration
-        ));
+        )).thenCompose(v -> statsStore.refreshLeaderboards()).thenRun(() -> {
+            if (plugin.gistStatsSync() != null) {
+                plugin.gistStatsSync().pushNow();
+            }
+        });
         List<DiscordWebhook.TopKiller> topKillers = matchKills.entrySet().stream()
             .filter(e -> e.getValue() > 0)
             .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))

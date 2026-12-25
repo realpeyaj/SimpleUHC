@@ -279,7 +279,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         if (teamSize == 1) {
             plugin.teamManager().clearAll();
         }
-        plugin.reloadPlugin();
+        plugin.reloadPlugin(false);
         matchEngine.refreshAllQueuedLobbyItems();
         String label = teamSize <= 1 ? "Solo" : "To" + teamSize;
         sender.sendMessage(msg.parse(
@@ -345,7 +345,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
             raw.set("deathmatch.spawn-radius", spawnRadius);
             raw.set("deathmatch.min-spawn-distance", minDist);
             plugin.saveConfig();
-            plugin.reloadPlugin();
+            plugin.reloadPlugin(false);
 
             sender.sendMessage(msg.parse(
                 "<dark_red><bold>UHC</bold></dark_red> <dark_gray>│</dark_gray> <green>Deathmatch size set to</green> <white>±" + dmRadius
@@ -368,7 +368,7 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
         raw.set("border.initial-diameter", radius * 2.0);
         raw.set("worlds.pregen-radius-blocks", pregen);
         plugin.saveConfig();
-        plugin.reloadPlugin();
+        plugin.reloadPlugin(false);
         plugin.worldManager().updateStandbyBorder(plugin.pluginConfig());
 
         sender.sendMessage(msg.parse(
@@ -510,20 +510,57 @@ public final class UhcCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             Player target = Bukkit.getPlayerExact(args[2]);
-            if (target == null) {
-                sender.sendMessage(msg.parse("<red>Player must be online to reset stats.</red>"));
+            if (target != null) {
+                statsStore.reset(target.getUniqueId(), target.getName()).thenRun(() -> {
+                    if (plugin.gistStatsSync() != null) {
+                        plugin.gistStatsSync().pushNow();
+                    }
+                });
+                msg.send(sender, "stats.reset-done", Map.of("player", target.getName()));
                 return;
             }
-            statsStore.reset(target.getUniqueId(), target.getName());
-            msg.send(sender, "stats.reset-done", Map.of("player", target.getName()));
+            statsStore.findByName(args[2]).thenAccept(opt -> {
+                if (opt.isEmpty()) {
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t ->
+                        sender.sendMessage(msg.parse("<red>No recorded stats found for</red> <white>" + args[2] + "</white><red>.</red>")));
+                    return;
+                }
+                PlayerStats found = opt.get();
+                statsStore.reset(found.uuid(), found.lastKnownName()).thenRun(() -> {
+                    if (plugin.gistStatsSync() != null) {
+                        plugin.gistStatsSync().pushNow();
+                    }
+                    Bukkit.getGlobalRegionScheduler().run(plugin, t ->
+                        msg.send(sender, "stats.reset-done", Map.of("player", found.lastKnownName())));
+                });
+            });
             return;
         }
-        Player target = args.length >= 2 ? Bukkit.getPlayerExact(args[1]) : (sender instanceof Player p ? p : null);
-        if (target == null) {
-            sender.sendMessage(msg.parse("<red>Player not found online.</red>"));
+        if (args.length >= 2) {
+            Player online = Bukkit.getPlayerExact(args[1]);
+            if (online != null) {
+                sendStatsLines(sender, statsStore.getCached(online.getUniqueId(), online.getName()), msg);
+                return;
+            }
+            statsStore.findByName(args[1]).thenAccept(opt ->
+                Bukkit.getGlobalRegionScheduler().run(plugin, t -> {
+                    if (opt.isEmpty()) {
+                        sender.sendMessage(msg.parse("<red>No recorded stats found for</red> <white>" + args[1] + "</white><red>.</red>"));
+                    } else {
+                        sendStatsLines(sender, opt.get(), msg);
+                    }
+                })
+            );
             return;
         }
-        PlayerStats stats = statsStore.getCached(target.getUniqueId(), target.getName());
+        if (!(sender instanceof Player p)) {
+            sender.sendMessage(msg.parse("<gray>Usage: /uhc stats <player></gray>"));
+            return;
+        }
+        sendStatsLines(sender, statsStore.getCached(p.getUniqueId(), p.getName()), msg);
+    }
+
+    private void sendStatsLines(CommandSender sender, PlayerStats stats, Messages msg) {
         sender.sendMessage(msg.parse(msg.raw("stats.header"), Map.of("player", stats.lastKnownName())));
         sender.sendMessage(msg.parse(msg.raw("stats.line"), Map.of(
             "elo", String.valueOf(stats.elo()),

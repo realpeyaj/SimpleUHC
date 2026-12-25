@@ -98,6 +98,7 @@ public final class TeamMenu {
                 case JOINED -> {
                     plugin.sounds().play(player, SoundEffects.Cue.QUEUE_JOIN);
                     plugin.messages().send(player, "team.joined", Map.of("team", "Team #" + slotNum));
+                    matchEngine.syncTeammateToQueueIfLeaderQueued(player);
                     matchEngine.refreshQueuedLobbyItems(player);
                 }
                 case ALREADY_IN -> {

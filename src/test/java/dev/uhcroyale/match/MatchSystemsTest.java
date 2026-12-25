@@ -194,5 +194,13 @@ final class MatchSystemsTest {
         assertTrue(teams.areTeammates(leader, friend));
         assertEquals(5, teams.teamOf(leader).orElseThrow().preferredSlot());
         assertTrue(teams.teamOf(stranger).isEmpty());
+
+        // Active-match quit keeps team membership; lobby quit vacates the banner slot
+        assertFalse(teams.handleQuit(friend, false));
+        assertTrue(teams.areTeammates(leader, friend));
+        assertTrue(teams.handleQuit(friend, true));
+        assertFalse(teams.areTeammates(leader, friend));
+        assertTrue(teams.handleQuit(leader, true));
+        assertTrue(teams.teamBySlot(5).isEmpty());
     }
 }

@@ -95,7 +95,7 @@ public final class HostMenu {
                 if (next == 1) {
                     plugin.teamManager().clearAll();
                 }
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 matchEngine.refreshAllQueuedLobbyItems();
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
@@ -106,7 +106,7 @@ public final class HostMenu {
                 plugin.getConfig().set("border.initial-diameter", nextRadius * 2.0);
                 plugin.getConfig().set("worlds.pregen-radius-blocks", pregen);
                 plugin.saveConfig();
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 plugin.worldManager().updateStandbyBorder(plugin.pluginConfig());
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
@@ -119,7 +119,7 @@ public final class HostMenu {
                 plugin.getConfig().set("deathmatch.spawn-radius", spawnR);
                 plugin.getConfig().set("deathmatch.min-spawn-distance", minDist);
                 plugin.saveConfig();
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_MAX_HEALTH -> {
@@ -127,19 +127,19 @@ public final class HostMenu {
                 int nextHp = nextInCycle(MAX_HEALTH_PRESETS, curHp);
                 plugin.getConfig().set("rules.max-health", (double) nextHp);
                 plugin.saveConfig();
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_NAT_REGEN -> {
                 plugin.getConfig().set("rules.natural-regeneration", !cfg.rules().naturalRegeneration());
                 plugin.saveConfig();
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_HUNGER_DRAIN -> {
                 plugin.getConfig().set("rules.hunger-drain", !cfg.rules().hungerDrain());
                 plugin.saveConfig();
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_CUTCLEAN -> {
@@ -164,13 +164,13 @@ public final class HostMenu {
             case SLOT_CRATES -> {
                 plugin.getConfig().set("supply-crates.enabled", !cfg.supplyCrates().enabled());
                 plugin.saveConfig();
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_DM_TOGGLE -> {
                 plugin.getConfig().set("deathmatch.enabled", !cfg.deathmatch().enabled());
                 plugin.saveConfig();
-                plugin.reloadPlugin();
+                plugin.reloadPlugin(false);
                 plugin.sounds().play(host, SoundEffects.Cue.QUEUE_JOIN);
             }
             case SLOT_START_OR_SKIP -> {

@@ -125,6 +125,7 @@ public final class TeamCommand implements CommandExecutor, TabCompleter {
                     msg.send(player, "team.no-invite");
                 } else {
                     msg.send(player, "team.joined", Map.of("team", joined.get().name()));
+                    plugin.matchEngine().syncTeammateToQueueIfLeaderQueued(player);
                     plugin.matchEngine().refreshQueuedLobbyItems(player);
                     teamMenu.refreshAllOpen();
                 }
